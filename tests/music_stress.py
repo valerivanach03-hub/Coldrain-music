@@ -60,14 +60,15 @@ try:
     wait(lambda:find("CMStress01") or find("CMStress01.wav"),60)
     sample("idle",records)
     tap(wait(lambda:find("CMStress01") or find("CMStress01.wav")))
-    wait(lambda:state(3))
+    wait(lambda:state(3) and "CMStress01" in session())
     pid=shell("pidof",PKG).strip()
     assert pid
     sample("playing",records)
     for i in range(20):
         shell("input","keyevent","87")
         time.sleep(.3)
-        wait(lambda:state(3),15)
+        expected=f"CMStress{((i+1)%3)+1:02d}"
+        wait(lambda:state(3) and expected in session(),15)
         assert shell("pidof",PKG).strip()==pid
         if (i+1)%5==0:sample("switch_"+str(i+1),records)
     shell("input","keyevent","3") # Home
