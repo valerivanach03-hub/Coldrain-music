@@ -50,21 +50,25 @@ public final class MainActivity extends Activity {
     private final LinearLayout[] navItems=new LinearLayout[3];
     private final ImageView[] navIcons=new ImageView[3];
     private final TextView[] navLabels=new TextView[3];
-    private Uri coverUri;
+    private Uri coverUri,largeCoverUri;
+    private final Runnable uiRefresh=()->{if(started){refresh();scheduleTicker();}};
+    private void signalUi(){handler.removeCallbacks(uiRefresh);handler.post(uiRefresh);}
+    private void scheduleTicker(){handler.removeCallbacks(ticker);if(started&&service!=null&&service.playing())handler.postDelayed(ticker,page==PLAYER?500:1000);}
     private int lastSelected=-2;
     private boolean lastPlaying;
     private String lastTitle="",lastArtist="",lastStatus="";
-    private final Runnable ticker=new Runnable(){public void run(){if(started){refresh();handler.postDelayed(this,500);}}};
+    private final Runnable ticker=new Runnable(){public void run(){if(started){refresh();scheduleTicker();}}};
     private final Runnable searchDebounce=()->rebuild();
+    private final Runnable thisActivityListener=()->signalUi();
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName name,IBinder binder){
-            service=((PlaybackService.LocalBinder)binder).get();generation=-1;lastSelected=-2;
+            service=((PlaybackService.LocalBinder)binder).get();service.setUiListener(thisActivityListener);generation=-1;lastSelected=-2;modeStamp=-1;
             if(scanPending!=null){service.mergeLibrary(scanPending);scanPending=null;}
-            refresh();
+            refresh();scheduleTicker();
             if(pendingSelection!=null){Intent i=pendingSelection;pendingSelection=null;consumeSelection(i);}
             if(!scanned||service.metadata.isEmpty())requestScan(false);
         }
-        public void onServiceDisconnected(ComponentName name){service=null;}
+        public void onServiceDisconnected(ComponentName name){service=null;handler.removeCallbacks(ticker);}
     };
 
     @Override public void onCreate(Bundle state){
@@ -126,7 +130,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.6.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.6.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.7.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.7.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -177,7 +181,7 @@ public final class MainActivity extends Activity {
         header.setVisibility(playingPage?View.GONE:View.VISIBLE);libraryPage.setVisibility(libraryVisible?View.VISIBLE:View.GONE);settingsPage.setVisibility(dest==SETTINGS?View.VISIBLE:View.GONE);playerPage.setVisibility(playingPage?View.VISIBLE:View.GONE);mini.setVisibility(playingPage?View.GONE:View.VISIBLE);nav.setVisibility(playingPage?View.GONE:View.VISIBLE);
         heading.setText(dest==SETTINGS?"НАСТРОЙКИ":dest==SEARCH?"ПОИСК":"COLDRAIN / MUSIC");headerMenu.setImageDrawable(new Symbol(dest==SETTINGS?"back":"menu",TEAL));headerMenu.setContentDescription(dest==SETTINGS?"Назад":"Настройки");headerSearch.setImageDrawable(new Symbol(dest==SEARCH?"close":"search",TEAL));headerSearch.setContentDescription(dest==SEARCH?"Закрыть поиск":"Поиск");
         searchBox.setVisibility(dest==SEARCH?View.VISIBLE:View.GONE);tabs.setVisibility(dest==LIBRARY?View.VISIBLE:View.GONE);
-        updateTabs();rebuild();refresh();
+        updateTabs();rebuild();refresh();scheduleTicker();
         if(dest==SEARCH){search.requestFocus();search.post(()->{if(page==SEARCH)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,InputMethodManager.SHOW_IMPLICIT);});}
     }
     private void updateTabs(){for(int i=0;i<tabLabels.length;i++){TextView t=tabLabels[i];if(t!=null){t.setTextColor(i==grouping?BG:MUTED);t.setBackground(ripple(i==grouping?TEAL:PANEL,22));t.setSelected(i==grouping);}}}
@@ -194,7 +198,7 @@ public final class MainActivity extends Activity {
             if(playlistPage&&group!=null)rows.add(new Row(-2,"Назад",group,null));
             if(service!=null){
                 if(playlistPage&&group!=null){for(String uri:playlists.get(group)){int i=service.tracks.indexOf(Uri.parse(uri));if(i>=0){Library.Track t=service.metadata.get(i);rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}}}
-                else for(int i=0;i<service.metadata.size();i++){Library.Track t=service.metadata.get(i);if(page==SEARCH&&!(t.title+" "+t.artist+" "+t.album).toLowerCase(Locale.ROOT).contains(filter))continue;rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}
+                else for(int i=0;i<service.metadata.size();i++){Library.Track t=service.metadata.get(i);if(page==SEARCH&&!t.searchKey.contains(filter))continue;rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}
             }
         }
         count.setText(scanning?"Поиск музыки…":!scanError.isEmpty()?scanError:playlistPage&&group==null?"Плейлистов: "+matched:"Треков: "+matched+(page==SEARCH?" / "+totalCount:""));
@@ -250,7 +254,7 @@ public final class MainActivity extends Activity {
             return row;
         }
     }
-    private void command(Runnable r){if(service==null)return;try{startService(new Intent(this,PlaybackService.class));r.run();refresh();}catch(RuntimeException e){Toast.makeText(this,"Не удалось запустить воспроизведение",Toast.LENGTH_SHORT).show();}}
+    private void command(Runnable r){if(service==null)return;try{startService(new Intent(this,PlaybackService.class));r.run();refresh();scheduleTicker();}catch(RuntimeException e){Toast.makeText(this,"Не удалось запустить воспроизведение",Toast.LENGTH_SHORT).show();}}
     private void toggle(){if(service==null)return;if(service.tracks.isEmpty()){showPage(LIBRARY);requestScan(true);}else command(()->service.toggle());}
     private void refresh(){
         if(service==null||miniTitle==null)return;
@@ -260,11 +264,20 @@ public final class MainActivity extends Activity {
         String title=service.title(),artist=selected>=0&&selected<service.metadata.size()?service.metadata.get(selected).artist:"Выберите композицию";
         if(!title.equals(lastTitle)){lastTitle=title;miniTitle.setText(title);fullTitle.setText(title);}
         if(!artist.equals(lastArtist)||!service.status.equals(lastStatus)){lastArtist=artist;lastStatus=service.status;miniArtist.setText(selected<0?"Выберите композицию":artist);fullArtist.setText(selected<0?"Выберите композицию":artist+" · "+lastStatus);}
-        if(playing!=lastPlaying||selected!=lastSelected){lastPlaying=playing;lastSelected=selected;setPlayIcon(miniPlay,playing);setPlayIcon(fullPlay,playing);}
+        if(playing!=lastPlaying||selected!=lastSelected){boolean changed=selected!=lastSelected;lastPlaying=playing;lastSelected=selected;setPlayIcon(miniPlay,playing);setPlayIcon(fullPlay,playing);if(changed)updateVisibleSelection();}
         Uri uri=selected>=0&&selected<service.tracks.size()?service.tracks.get(selected):null;
-        if(!Objects.equals(uri,coverUri)){coverUri=uri;miniCover.setImageDrawable(new Symbol("music",TEAL));fullCover.setImageDrawable(new Symbol("music",TEAL));if(uri!=null)library.cover(uri,(key,b)->{if(key.equals(coverUri)){miniCover.setImageBitmap(b);fullCover.setImageBitmap(b);}});}
+        if(!Objects.equals(uri,coverUri)){coverUri=uri;largeCoverUri=null;miniCover.setImageDrawable(new Symbol("music",TEAL));fullCover.setImageDrawable(new Symbol("music",TEAL));if(uri!=null)library.cover(uri,(key,b)->{if(key.equals(coverUri)){miniCover.setImageBitmap(b);if(!key.equals(largeCoverUri))fullCover.setImageBitmap(b);}});}
+        if(page==PLAYER&&uri!=null&&!uri.equals(largeCoverUri)){largeCoverUri=uri;library.coverLarge(uri,(key,b)->{if(key.equals(coverUri)&&key.equals(largeCoverUri))fullCover.setImageBitmap(b);});}
         int duration=service.duration(),pos=service.position();int progress=duration>0?(int)(1000L*pos/duration):0;if(miniProgress.getProgress()!=progress)miniProgress.setProgress(progress);
         if(page==PLAYER&&!seeking){fullSeek.setEnabled(duration>0);if(fullSeek.getMax()!=Math.max(1,duration))fullSeek.setMax(Math.max(1,duration));if(fullSeek.getProgress()!=pos)fullSeek.setProgress(pos);String a=format(pos),b=format(duration);if(!a.contentEquals(elapsed.getText()))elapsed.setText(a);if(!b.contentEquals(total.getText()))total.setText(b);}
+    }
+    private void updateVisibleSelection(){
+        if(list==null||service==null)return;int start=list.getFirstVisiblePosition();
+        for(int i=0;i<list.getChildCount();i++){int pos=start+i;if(pos<0||pos>=rows.size())continue;View view=list.getChildAt(i);if(!(view instanceof LinearLayout))continue;LinearLayout row=(LinearLayout)view;
+            if(row.getChildCount()<3)continue;Row data=rows.get(pos);boolean active=data.index>=0&&data.index==service.selected;
+            row.setBackground(active?round(PANEL,12):null);LinearLayout labels=(LinearLayout)row.getChildAt(1);((TextView)labels.getChildAt(0)).setTextColor(active?TEAL:TEXT);
+            ((ImageView)row.getChildAt(2)).setImageDrawable(new Symbol(data.index==-3?"plus":"more",active?TEAL:MUTED));
+        }
     }
     private void refreshModes(){
         if(service==null||shuffleButton==null)return;
@@ -300,8 +313,9 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null)return;if(service==null){pendingSelection=data;return;}consumeSelection(data);}
     private void consumeSelection(Intent data){ClipData clips=data.getClipData();if(clips!=null){for(int i=0;i<clips.getItemCount();i++)add(clips.getItemAt(i).getUri());}else if(data.getData()!=null)add(data.getData());refresh();if(service.selected<0&&!service.tracks.isEmpty())command(()->service.load(0));}
     private void add(Uri uri){try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException e){Toast.makeText(this,"Нет постоянного доступа к файлу",Toast.LENGTH_SHORT).show();return;}String name="Аудиофайл";try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)name=c.getString(0);}catch(RuntimeException ignored){}service.add(uri,name);}
-    @Override protected void onStart(){super.onStart();started=true;bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);handler.post(ticker);}
-    @Override protected void onStop(){started=false;handler.removeCallbacks(ticker);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override protected void onStart(){super.onStart();started=true;library.setVisible(true);coverUri=null;largeCoverUri=null;bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);}
+    @Override protected void onStop(){started=false;handler.removeCallbacks(ticker);handler.removeCallbacks(uiRefresh);handler.removeCallbacks(searchDebounce);if(service!=null)service.setUiListener(null);library.setVisible(false);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(library!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)library.trim(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);updater.close();library.close();super.onDestroy();}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}

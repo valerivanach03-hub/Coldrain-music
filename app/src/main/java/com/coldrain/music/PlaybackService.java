@@ -20,6 +20,9 @@ public final class PlaybackService extends Service {
     final ArrayList<Library.Track> metadata=new ArrayList<>();
     private final java.util.HashSet<Uri> manual=new java.util.HashSet<>();
     int selected=-1, generation=0;
+    private Runnable uiListener;
+    void setUiListener(Runnable listener){uiListener=listener;}
+    private void signalUi(){if(uiListener!=null)uiListener.run();}
     String status="Выберите аудиофайл";
     private MediaPlayer player;
     private MediaSession session;
@@ -64,7 +67,7 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
     void add(Uri uri,String name){
-        if(manual.add(uri)){if(!tracks.contains(uri)){tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));if(shuffle&&playbackQueue.isEmpty())shuffledQueue.add(uri);}generation++;save();}
+        if(manual.add(uri)){if(!tracks.contains(uri)){tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));if(shuffle&&playbackQueue.isEmpty())shuffledQueue.add(uri);}generation++;save();signalUi();}
     }
     private void save(){JSONArray a=new JSONArray();for(int i=0;i<tracks.size();i++){if(!manual.contains(tracks.get(i)))continue;JSONObject o=new JSONObject();try{o.put("uri",tracks.get(i).toString());o.put("name",names.get(i));a.put(o);}catch(JSONException ignored){}}getSharedPreferences("library",MODE_PRIVATE).edit().putString("tracks",a.toString()).apply();}
     private void restore(){try{JSONArray a=new JSONArray(getSharedPreferences("library",MODE_PRIVATE).getString("tracks","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);Uri uri=Uri.parse(o.getString("uri"));String name=o.getString("name");manual.add(uri);tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));}}catch(JSONException ignored){}generation++;}
@@ -78,7 +81,7 @@ public final class PlaybackService extends Service {
         tracks.clear();names.clear();metadata.clear();selected=-1;
         for(Library.Track t:next.values()){if(t.uri.equals(current))selected=tracks.size();tracks.add(t.uri);names.add(t.title);metadata.add(t);}
         if(shuffle){java.util.List<Uri> source=playbackQueue.isEmpty()?tracks:playbackQueue;shuffledQueue.removeIf(u->!source.contains(u));for(Uri u:source)if(!shuffledQueue.contains(u))shuffledQueue.add(u);}
-        generation++;
+        generation++;signalUi();
     }
     void playQueue(java.util.List<Uri> queue,Uri chosen){playbackQueue.clear();playbackQueue.addAll(queue);rebuildShuffle(chosen);int index=tracks.indexOf(chosen);if(index>=0)load(index);}
     private void rebuildShuffle(Uri first){shuffledQueue.clear();shuffledQueue.addAll(playbackQueue.isEmpty()?tracks:playbackQueue);java.util.Collections.shuffle(shuffledQueue);if(first!=null&&shuffledQueue.remove(first))shuffledQueue.add(0,first);}
@@ -93,7 +96,7 @@ public final class PlaybackService extends Service {
     }
     void load(int index){
         if(index<0||index>=tracks.size())return;
-        releasePlayer();selected=index;generation++;autoPlay=true;status="Загрузка…";handler.removeCallbacks(expire);
+        releasePlayer();selected=index;autoPlay=true;status="Загрузка…";handler.removeCallbacks(expire);
         try{
             promote();
             MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,tracks.get(index));
@@ -147,6 +150,7 @@ public final class PlaybackService extends Service {
         session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title()).putString(MediaMetadata.METADATA_KEY_ARTIST,selected>=0&&selected<metadata.size()?metadata.get(selected).artist:"").putString(MediaMetadata.METADATA_KEY_ALBUM,selected>=0&&selected<metadata.size()?metadata.get(selected).album:"").putLong(MediaMetadata.METADATA_KEY_DURATION,duration()).build());
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_STOP).setState(state,position(),playing()?1f:0f).build());
         if(foreground)getSystemService(NotificationManager.class).notify(10,notification());
+        signalUi();
     }
-    @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);releasePlayer();unregisterReceiver(noisy);session.release();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    @Override public void onDestroy(){uiListener=null;handler.removeCallbacksAndMessages(null);releasePlayer();unregisterReceiver(noisy);session.release();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

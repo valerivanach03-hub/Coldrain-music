@@ -26,6 +26,7 @@ final class Updater {
     void check(boolean manual){
         if(busy||closed)return;
         if(manual && new File(activity.getCacheDir(),"verified-update.apk").isFile()){File cached=new File(activity.getCacheDir(),"verified-update.apk");try{validate(cached);install();return;}catch(Exception e){cached.delete();}}
+        if(!manual){android.content.SharedPreferences p=activity.getSharedPreferences("update_check",Context.MODE_PRIVATE);long now=System.currentTimeMillis();String version;try{version=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(PackageManager.NameNotFoundException e){return;}long last=p.getLong("time",0);if(version.equals(p.getString("version",""))&&now>=last&&now-last<6*60*60*1000L)return;p.edit().putString("version",version).putLong("time",now).apply();}
         busy=true;
         if(manual)toast("Проверка обновлений…");
         io.execute(()->{try{
