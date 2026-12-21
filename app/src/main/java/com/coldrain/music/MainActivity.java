@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
     private String lastTitle="",lastArtist="",lastStatus="";
     private final Runnable ticker=new Runnable(){public void run(){if(started){refresh();scheduleTicker();}}};
     private final Runnable searchDebounce=()->rebuild();
+    private final Runnable delayedUpdate=()->{if(started)updater.check(false);};
     private final Runnable thisActivityListener=()->signalUi();
     private final ServiceConnection connection=new ServiceConnection(){
         public void onServiceConnected(ComponentName name,IBinder binder){
@@ -85,7 +86,7 @@ public final class MainActivity extends Activity {
         buildHeader();
         body=new FrameLayout(this);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         buildLibrary();buildSettings();buildPlayer();buildMini();buildNav();
-        setContentView(root);root.requestFocus();showPage(LIBRARY);updater.check(false);
+        setContentView(root);root.requestFocus();showPage(LIBRARY);
     }
     private void buildHeader(){
         header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(8),dp(2),dp(8),dp(2));
@@ -130,7 +131,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.7.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.7.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.8.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.8.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -197,7 +198,7 @@ public final class MainActivity extends Activity {
         }else{
             if(playlistPage&&group!=null)rows.add(new Row(-2,"Назад",group,null));
             if(service!=null){
-                if(playlistPage&&group!=null){for(String uri:playlists.get(group)){int i=service.tracks.indexOf(Uri.parse(uri));if(i>=0){Library.Track t=service.metadata.get(i);rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}}}
+                if(playlistPage&&group!=null){for(String uri:playlists.get(group)){int i=service.indexOf(Uri.parse(uri));if(i>=0){Library.Track t=service.metadata.get(i);rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}}}
                 else for(int i=0;i<service.metadata.size();i++){Library.Track t=service.metadata.get(i);if(page==SEARCH&&!t.searchKey.contains(filter))continue;rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}
             }
         }
@@ -211,7 +212,7 @@ public final class MainActivity extends Activity {
     private void playRow(Row row){
         if(service==null||row.art==null)return;
         ArrayList<Uri> queue=new ArrayList<>();
-        if(page==LIBRARY&&grouping==1&&group!=null){for(String uri:playlists.get(group)){Uri u=Uri.parse(uri);if(service.tracks.contains(u))queue.add(u);}}
+        if(page==LIBRARY&&grouping==1&&group!=null){for(String uri:playlists.get(group)){Uri u=Uri.parse(uri);if(service.indexOf(u)>=0)queue.add(u);}}
         else queue.addAll(service.tracks);
         command(()->service.playQueue(queue,row.art));
     }
@@ -313,8 +314,8 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null)return;if(service==null){pendingSelection=data;return;}consumeSelection(data);}
     private void consumeSelection(Intent data){ClipData clips=data.getClipData();if(clips!=null){for(int i=0;i<clips.getItemCount();i++)add(clips.getItemAt(i).getUri());}else if(data.getData()!=null)add(data.getData());refresh();if(service.selected<0&&!service.tracks.isEmpty())command(()->service.load(0));}
     private void add(Uri uri){try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException e){Toast.makeText(this,"Нет постоянного доступа к файлу",Toast.LENGTH_SHORT).show();return;}String name="Аудиофайл";try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)name=c.getString(0);}catch(RuntimeException ignored){}service.add(uri,name);}
-    @Override protected void onStart(){super.onStart();started=true;library.setVisible(true);coverUri=null;largeCoverUri=null;bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);}
-    @Override protected void onStop(){started=false;handler.removeCallbacks(ticker);handler.removeCallbacks(uiRefresh);handler.removeCallbacks(searchDebounce);if(service!=null)service.setUiListener(null);library.setVisible(false);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override protected void onStart(){super.onStart();started=true;library.setVisible(true);handler.removeCallbacks(delayedUpdate);handler.postDelayed(delayedUpdate,1500);coverUri=null;largeCoverUri=null;bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);}
+    @Override protected void onStop(){started=false;handler.removeCallbacks(delayedUpdate);handler.removeCallbacks(ticker);handler.removeCallbacks(uiRefresh);handler.removeCallbacks(searchDebounce);if(service!=null)service.setUiListener(null);library.setVisible(false);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(library!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)library.trim(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);updater.close();library.close();super.onDestroy();}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}

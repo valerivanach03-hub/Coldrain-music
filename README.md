@@ -1,4 +1,4 @@
-# Coldrain Music 0.7.0
+# Coldrain Music 0.8.0
 Android 8.0+ (цель, не проверено), Java/MediaPlayer, нативный MediaSession и foreground playback service. Локальная музыка без рекламы/аналитики. Интернет используется для проверки и скачивания обновлений с GitHub.
 ## CI
 JDK 17, Gradle 8.9, Android SDK 35. Debug APK: app/build/outputs/apk/debug/app-debug.apk. Debug APK не является стабильным каналом обновлений: ключ CI может меняться.
@@ -14,3 +14,6 @@ JDK 17, Gradle 8.9, Android SDK 35. Debug APK: app/build/outputs/apk/debug/app-d
 
 ## Performance 2.0
 Событийная синхронизация UI, ограниченная очередь обложек и 4 МиБ кэш; миниатюры до 96 px, крупные обложки до 384 px. Измерений ОЗУ и энергопотребления пока нет.
+
+## Performance 3.0
+URI index, shared audio session and transition focus reuse. Emulator stress report is uploaded by CI; no measured results yet.

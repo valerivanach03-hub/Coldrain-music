@@ -10,6 +10,7 @@ final class SoundEngine {
     private Equalizer eq;
     private BassBoost bass;
     private boolean enabled;
+    private int attachedId=-1;
     private int strength;
     SoundEngine(Context c){prefs=c.getSharedPreferences("sound",Context.MODE_PRIVATE);enabled=prefs.getBoolean("enabled",false);strength=prefs.getInt("bass",0);}
     boolean enabled(){return enabled;}
@@ -17,8 +18,9 @@ final class SoundEngine {
     boolean hasEq(){return eq!=null;}
     boolean hasBass(){return bass!=null;}
     void attach(int id){
+        if(id>0&&id==attachedId)return;
         detach();
-        if(id<=0)return;
+        if(id<=0)return;attachedId=id;
         try{eq=new Equalizer(0,id);for(short b=0;b<eq.getNumberOfBands();b++)eq.setBandLevel(b,clamp(prefs.getInt("band_"+frequency(b),0)));eq.setEnabled(enabled);}catch(RuntimeException e){releaseEq();}
         try{bass=new BassBoost(0,id);if(!bass.getStrengthSupported()){releaseBass();return;}bass.setStrength((short)strength);bass.setEnabled(enabled&&strength>0);}catch(RuntimeException e){releaseBass();}
     }
@@ -37,5 +39,5 @@ final class SoundEngine {
     void reset(){for(int b=0;b<bands();b++)band(b,0);bass(0);}
     private void releaseEq(){if(eq!=null){try{eq.release();}catch(RuntimeException ignored){}eq=null;}}
     private void releaseBass(){if(bass!=null){try{bass.release();}catch(RuntimeException ignored){}bass=null;}}
-    void detach(){releaseEq();releaseBass();}
+    void detach(){attachedId=-1;releaseEq();releaseBass();}
 }
