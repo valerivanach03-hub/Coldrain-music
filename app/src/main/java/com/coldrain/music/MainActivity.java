@@ -42,7 +42,8 @@ public final class MainActivity extends Activity {
     private ImageButton miniPlay,fullPlay;
     private ProgressBar miniProgress;
     private SeekBar fullSeek;
-    private ImageButton shuffleButton,repeatButton;
+    private ImageButton shuffleButton,repeatButton,favoriteButton;
+    private Uri favoriteUri;private boolean favoriteState;
     private int modeStamp=-1;
     private final TextView[] tabLabels=new TextView[2];
     private PlaylistStore playlists;
@@ -161,7 +162,7 @@ public final class MainActivity extends Activity {
         fullCover=coverView();fullCover.setBackground(outlined(PANEL,24));fullCover.setClipToOutline(true);
         artBox.addView(fullCover,new FrameLayout.LayoutParams(dp(280),dp(280),Gravity.CENTER));
         artBox.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int size=Math.min(r-l,b-t)-dp(12);if(size>0){FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)fullCover.getLayoutParams();if(p.width!=size){p.width=size;p.height=size;fullCover.setLayoutParams(p);}}});
-        fullTitle=text("Ничего не играет",24,TEXT,true);fullTitle.setMaxLines(2);fullTitle.setEllipsize(TextUtils.TruncateAt.END);playerPage.addView(fullTitle);
+        fullTitle=text("Ничего не играет",24,TEXT,true);fullTitle.setMaxLines(2);fullTitle.setEllipsize(TextUtils.TruncateAt.END);LinearLayout trackTitle=horizontal();trackTitle.setGravity(Gravity.CENTER_VERTICAL);trackTitle.addView(fullTitle,new LinearLayout.LayoutParams(0,-2,1));favoriteButton=iconButton("heart","В избранное",TEXT,BG,48);favoriteButton.setOnClickListener(v->toggleFavorite());trackTitle.addView(favoriteButton);playerPage.addView(trackTitle);
         fullArtist=text("Выберите композицию",15,MUTED,false);ellipsize(fullArtist);fullArtist.setPadding(0,dp(6),0,dp(14));playerPage.addView(fullArtist);
         fullSeek=new SeekBar(this);fullSeek.setProgressTintList(ColorStateList.valueOf(TEAL));fullSeek.setThumbTintList(ColorStateList.valueOf(TEXT));fullSeek.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));fullSeek.setPadding(dp(5),0,dp(5),0);playerPage.addView(fullSeek,new LinearLayout.LayoutParams(-1,dp(48)));
         LinearLayout times=horizontal();elapsed=text("0:00",12,MUTED,false);total=text("0:00",12,MUTED,false);total.setGravity(Gravity.END);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total,new LinearLayout.LayoutParams(0,-2,1));playerPage.addView(times);
@@ -260,7 +261,7 @@ public final class MainActivity extends Activity {
     private void toggle(){if(service==null)return;if(service.tracks.isEmpty()){showPage(LIBRARY);requestScan(true);}else command(()->service.toggle());}
     private void refresh(){
         if(service==null||miniTitle==null)return;
-        refreshModes();
+        refreshModes();if(page==PLAYER)refreshFavorite();
         if(generation!=service.generation){generation=service.generation;rebuild();}
         int selected=service.selected;boolean playing=service.playing();
         String title=service.title(),artist=selected>=0&&selected<service.metadata.size()?service.metadata.get(selected).artist:"Выберите композицию";
@@ -281,6 +282,10 @@ public final class MainActivity extends Activity {
             ((ImageView)row.getChildAt(3)).setImageDrawable(new Symbol(data.index==-3?"plus":"more",active?TEAL:MUTED));
         }
     }
+    private Uri currentUri(){return service!=null&&service.selected>=0&&service.selected<service.tracks.size()?service.tracks.get(service.selected):null;}
+    private String favoritesName(){for(String n:playlists.names())if(n.equalsIgnoreCase("Избранное"))return n;return "Избранное";}
+    private void toggleFavorite(){Uri uri=currentUri();if(uri==null)return;String name=favoritesName();playlists.create(name);if(playlists.get(name).contains(uri.toString()))playlists.remove(name,uri.toString());else playlists.add(name,uri.toString());refreshFavorite();rebuild();}
+    private void refreshFavorite(){Uri uri=currentUri();boolean on=uri!=null&&playlists.get(favoritesName()).contains(uri.toString());if(!Objects.equals(uri,favoriteUri)||on!=favoriteState){favoriteUri=uri;favoriteState=on;favoriteButton.setImageDrawable(new Symbol(on?"heartFill":"heart",on?TEAL:TEXT));favoriteButton.setContentDescription(on?"Убрать из избранного":"В избранное");}}
     private void refreshModes(){
         if(service==null||shuffleButton==null)return;
         int stamp=(service.shuffle?4:0)+service.repeat;if(stamp==modeStamp)return;modeStamp=stamp;
@@ -340,6 +345,7 @@ public final class MainActivity extends Activity {
         Symbol(String name,int color){this.name=name;p.setColor(color);p.setStrokeWidth(1.8f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);}
         @Override public void draw(Canvas canvas){Rect r=getBounds();float size=Math.min(r.width(),r.height());if(size<=0)return;int save=canvas.save();canvas.translate(r.centerX()-size/2,r.centerY()-size/2);canvas.scale(size/24f,size/24f);p.setStyle(Paint.Style.STROKE);
             switch(name){
+                case "heart":case "heartFill":Path heart=new Path();heart.moveTo(12,20);heart.cubicTo(3,14,1,9,5,5);heart.cubicTo(8,2,11,5,12,7);heart.cubicTo(13,5,16,2,19,5);heart.cubicTo(23,9,21,14,12,20);heart.close();if(name.equals("heartFill"))p.setStyle(Paint.Style.FILL);canvas.drawPath(heart,p);break;
                 case "play":p.setStyle(Paint.Style.FILL);poly(canvas,8,4,20,12,8,20);break;
                 case "pause":p.setStyle(Paint.Style.FILL);canvas.drawRoundRect(7,5,10,19,1,1,p);canvas.drawRoundRect(14,5,17,19,1,1,p);break;
                 case "next":case "prev":if(name.equals("prev")){canvas.translate(24,0);canvas.scale(-1,1);}p.setStyle(Paint.Style.FILL);poly(canvas,5,5,16,12,5,19);canvas.drawRoundRect(18,5,20,19,1,1,p);break;
