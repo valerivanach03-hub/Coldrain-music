@@ -104,8 +104,11 @@ public final class PlaybackService extends Service {
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
     }
     private void promote(){
+        session.setActive(selected>=0);
         if(!foreground){startForeground(10,notification());foreground=true;}publish();
     }
+    // Only MediaStyle notifications with an active MediaSession are sent here.
+    @android.annotation.SuppressLint("NotificationPermission")
     private void publish(){
         if(session==null)return;
         int state=playing()?PlaybackState.STATE_PLAYING:autoPlay&&!ready?PlaybackState.STATE_BUFFERING:ready?PlaybackState.STATE_PAUSED:PlaybackState.STATE_STOPPED;
