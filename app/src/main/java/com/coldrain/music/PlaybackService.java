@@ -87,6 +87,14 @@ public final class PlaybackService extends Service {
         generation++;signalUi();
     }
     void playQueue(java.util.List<Uri> queue,Uri chosen){playbackQueue.clear();playbackQueue.addAll(queue);if(shuffle)rebuildShuffle(chosen);else shuffledQueue.clear();int index=indexOf(chosen);if(index>=0)load(index);}
+    ArrayList<Uri> queueSnapshot(){
+        java.util.List<Uri> source=shuffle&&!shuffledQueue.isEmpty()?shuffledQueue:playbackQueue.isEmpty()?tracks:playbackQueue;
+        ArrayList<Uri> result=new ArrayList<>();for(Uri u:source)if(indexOf(u)>=0)result.add(u);return result;
+    }
+    private long sleepDeadline=0;
+    private final Runnable sleepStop=()->{sleepDeadline=0;pause();};
+    long sleepRemaining(){return Math.max(0,sleepDeadline-SystemClock.elapsedRealtime());}
+    void setSleepTimer(int minutes){handler.removeCallbacks(sleepStop);sleepDeadline=minutes>0?SystemClock.elapsedRealtime()+minutes*60000L:0;if(minutes>0)handler.postDelayed(sleepStop,minutes*60000L);}
     int indexOf(Uri uri){Integer i=trackIndices.get(uri);return i==null?-1:i;}
     private void rebuildShuffle(Uri first){shuffledQueue.clear();shuffledQueue.addAll(playbackQueue.isEmpty()?tracks:playbackQueue);java.util.Collections.shuffle(shuffledQueue);if(first!=null&&shuffledQueue.remove(first))shuffledQueue.add(0,first);}
     void toggleShuffle(){shuffle=!shuffle;if(shuffle)rebuildShuffle(selected>=0&&selected<tracks.size()?tracks.get(selected):null);saveModes();}
