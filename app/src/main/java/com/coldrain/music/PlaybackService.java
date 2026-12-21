@@ -1,0 +1,118 @@
+package com.coldrain.music;
+
+import android.app.*;
+import android.content.*;
+import android.media.*;
+import android.media.session.*;
+import android.net.Uri;
+import android.os.*;
+import org.json.*;
+import java.util.ArrayList;
+
+public final class PlaybackService extends Service {
+    final ArrayList<Uri> tracks=new ArrayList<>();
+    final ArrayList<String> names=new ArrayList<>();
+    int selected=-1, generation=0;
+    String status="Выберите аудиофайл";
+    private MediaPlayer player;
+    private MediaSession session;
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private boolean ready, focused, foreground, autoPlay;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final IBinder binder=new LocalBinder();
+    private final Runnable expire=()->{if(!playing()&&!autoPlay){stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelf();}};
+    public final class LocalBinder extends Binder { PlaybackService get(){return PlaybackService.this;} }
+    private final BroadcastReceiver noisy=new BroadcastReceiver(){public void onReceive(Context c,Intent i){pause();}};
+    @Override public void onCreate(){
+        super.onCreate();
+        audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes())
+            .setOnAudioFocusChangeListener(change->{if(change<0)pause();},handler).build();
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel("playback","Воспроизведение",NotificationManager.IMPORTANCE_LOW));
+        session=new MediaSession(this,"ColdrainMusic");
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        session.setCallback(new MediaSession.Callback(){
+            @Override public void onPlay(){resume();}
+            @Override public void onPause(){pause();}
+            @Override public void onSkipToNext(){step(1);}
+            @Override public void onSkipToPrevious(){step(-1);}
+            @Override public void onSeekTo(long pos){seek((int)Math.min(Integer.MAX_VALUE,Math.max(0,pos)));}
+            @Override public void onStop(){pause();stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;stopSelf();}
+        },handler);
+        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+        IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(noisy,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(noisy,filter);
+        restore();
+    }
+    private AudioAttributes attributes(){return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();}
+    @Override public IBinder onBind(Intent i){return binder;}
+    @Override public int onStartCommand(Intent i,int flags,int id){
+        String action=i==null?null:i.getAction();
+        if("next".equals(action))step(1);else if("prev".equals(action))step(-1);else if("toggle".equals(action))toggle();else if("pause".equals(action))pause();
+        else if(autoPlay||playing())promote();else stopSelf();
+        return START_NOT_STICKY;
+    }
+    void add(Uri uri,String name){
+        if(tracks.contains(uri))return;
+        tracks.add(uri);names.add(name);generation++;save();
+    }
+    private void save(){JSONArray a=new JSONArray();for(int i=0;i<tracks.size();i++){JSONObject o=new JSONObject();try{o.put("uri",tracks.get(i).toString());o.put("name",names.get(i));a.put(o);}catch(JSONException ignored){}}getSharedPreferences("library",MODE_PRIVATE).edit().putString("tracks",a.toString()).apply();}
+    private void restore(){try{JSONArray a=new JSONArray(getSharedPreferences("library",MODE_PRIVATE).getString("tracks","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);tracks.add(Uri.parse(o.getString("uri")));names.add(o.getString("name"));}}catch(JSONException ignored){}generation++;}
+    void load(int index){
+        if(index<0||index>=tracks.size())return;
+        releasePlayer();selected=index;generation++;autoPlay=true;status="Загрузка…";handler.removeCallbacks(expire);
+        try{
+            promote();
+            MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,tracks.get(index));
+            p.setOnPreparedListener(m->{if(m!=player)return;ready=true;if(autoPlay)resume();else publish();});
+            p.setOnCompletionListener(m->{if(m!=player)return;if(selected+1<tracks.size())load(selected+1);else{pause();m.seekTo(0);status="Очередь завершена";publish();}});
+            p.setOnErrorListener((m,w,e)->{if(m==player)fail();return true;});p.prepareAsync();
+        }catch(Exception e){fail();}
+    }
+    void resume(){
+        if(player==null){if(!tracks.isEmpty())load(Math.max(0,selected));return;}
+        autoPlay=true;if(!ready){publish();return;}
+        try{promote();if(!focused)focused=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if(!focused){pause();status="Звук занят другим приложением";publish();return;}
+            player.start();status="Воспроизведение";handler.removeCallbacks(expire);publish();
+        }catch(RuntimeException e){fail();}
+    }
+    void pause(){
+        autoPlay=false;if(playing())player.pause();abandon();status=ready?"Пауза":"Остановлено";publish();
+        handler.removeCallbacks(expire);handler.postDelayed(expire,60000);
+    }
+    void toggle(){if(playing()||autoPlay)pause();else resume();}
+    void step(int d){if(!tracks.isEmpty())load((Math.max(0,selected)+d+tracks.size())%tracks.size());}
+    void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));publish();}}
+    boolean playing(){return ready&&player!=null&&player.isPlaying();}
+    int position(){return ready&&player!=null?player.getCurrentPosition():0;}
+    int duration(){return ready&&player!=null?player.getDuration():0;}
+    String title(){return selected>=0&&selected<names.size()?names.get(selected):"Ничего не играет";}
+    private void abandon(){if(focused){audio.abandonAudioFocusRequest(focus);focused=false;}}
+    private void releasePlayer(){ready=false;autoPlay=false;abandon();if(player!=null){player.release();player=null;}}
+    private void fail(){releasePlayer();status="Не удалось открыть аудио";publish();handler.removeCallbacks(expire);handler.postDelayed(expire,1000);}
+    private PendingIntent command(String action,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(action),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
+    private Notification notification(){
+        return new Notification.Builder(this,"playback").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title()).setContentText(status)
+            .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(true).setOngoing(playing())
+            .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,"Назад",command("prev",1)).build())
+            .addAction(new Notification.Action.Builder(playing()?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,playing()?"Пауза":"Играть",command("toggle",2)).build())
+            .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,"Далее",command("next",3)).build())
+            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
+    }
+    private void promote(){
+        if(!foreground){startForeground(10,notification());foreground=true;}publish();
+    }
+    private void publish(){
+        if(session==null)return;
+        int state=playing()?PlaybackState.STATE_PLAYING:autoPlay&&!ready?PlaybackState.STATE_BUFFERING:ready?PlaybackState.STATE_PAUSED:PlaybackState.STATE_STOPPED;
+        session.setActive(selected>=0);
+        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title()).putLong(MediaMetadata.METADATA_KEY_DURATION,duration()).build());
+        session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_STOP).setState(state,position(),playing()?1f:0f).build());
+        if(foreground)getSystemService(NotificationManager.class).notify(10,notification());
+    }
+    @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);releasePlayer();unregisterReceiver(noisy);session.release();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+}
