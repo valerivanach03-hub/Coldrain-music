@@ -13,6 +13,10 @@ public final class PlaybackService extends Service {
     final ArrayList<Uri> tracks=new ArrayList<>();
     final ArrayList<String> names=new ArrayList<>();
     private final ArrayList<Uri> playbackQueue=new ArrayList<>();
+    private final ArrayList<Uri> shuffledQueue=new ArrayList<>();
+    SoundEngine sound;
+    boolean shuffle=false;
+    int repeat=0;
     final ArrayList<Library.Track> metadata=new ArrayList<>();
     private final java.util.HashSet<Uri> manual=new java.util.HashSet<>();
     int selected=-1, generation=0;
@@ -29,6 +33,8 @@ public final class PlaybackService extends Service {
     private final BroadcastReceiver noisy=new BroadcastReceiver(){public void onReceive(Context c,Intent i){pause();}};
     @Override public void onCreate(){
         super.onCreate();
+        sound=new SoundEngine(this);
+        SharedPreferences options=getSharedPreferences("playback",MODE_PRIVATE);shuffle=options.getBoolean("shuffle",false);repeat=Math.max(0,Math.min(2,options.getInt("repeat",0)));
         audio=(AudioManager)getSystemService(AUDIO_SERVICE);
         focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes())
             .setOnAudioFocusChangeListener(change->{if(change<0)pause();},handler).build();
@@ -58,7 +64,7 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
     void add(Uri uri,String name){
-        if(manual.add(uri)){if(!tracks.contains(uri)){tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));}generation++;save();}
+        if(manual.add(uri)){if(!tracks.contains(uri)){tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));if(shuffle&&playbackQueue.isEmpty())shuffledQueue.add(uri);}generation++;save();}
     }
     private void save(){JSONArray a=new JSONArray();for(int i=0;i<tracks.size();i++){if(!manual.contains(tracks.get(i)))continue;JSONObject o=new JSONObject();try{o.put("uri",tracks.get(i).toString());o.put("name",names.get(i));a.put(o);}catch(JSONException ignored){}}getSharedPreferences("library",MODE_PRIVATE).edit().putString("tracks",a.toString()).apply();}
     private void restore(){try{JSONArray a=new JSONArray(getSharedPreferences("library",MODE_PRIVATE).getString("tracks","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);Uri uri=Uri.parse(o.getString("uri"));String name=o.getString("name");manual.add(uri);tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));}}catch(JSONException ignored){}generation++;}
@@ -71,11 +77,17 @@ public final class PlaybackService extends Service {
         if(current!=null&&active!=null)next.putIfAbsent(current,active);
         tracks.clear();names.clear();metadata.clear();selected=-1;
         for(Library.Track t:next.values()){if(t.uri.equals(current))selected=tracks.size();tracks.add(t.uri);names.add(t.title);metadata.add(t);}
+        if(shuffle){java.util.List<Uri> source=playbackQueue.isEmpty()?tracks:playbackQueue;shuffledQueue.removeIf(u->!source.contains(u));for(Uri u:source)if(!shuffledQueue.contains(u))shuffledQueue.add(u);}
         generation++;
     }
-    void playQueue(java.util.List<Uri> queue,Uri chosen){playbackQueue.clear();playbackQueue.addAll(queue);int index=tracks.indexOf(chosen);if(index>=0)load(index);}
+    void playQueue(java.util.List<Uri> queue,Uri chosen){playbackQueue.clear();playbackQueue.addAll(queue);rebuildShuffle(chosen);int index=tracks.indexOf(chosen);if(index>=0)load(index);}
+    private void rebuildShuffle(Uri first){shuffledQueue.clear();shuffledQueue.addAll(playbackQueue.isEmpty()?tracks:playbackQueue);java.util.Collections.shuffle(shuffledQueue);if(first!=null&&shuffledQueue.remove(first))shuffledQueue.add(0,first);}
+    void toggleShuffle(){shuffle=!shuffle;if(shuffle)rebuildShuffle(selected>=0&&selected<tracks.size()?tracks.get(selected):null);saveModes();}
+    void cycleRepeat(){repeat=(repeat+1)%3;saveModes();}
+    private void saveModes(){getSharedPreferences("playback",MODE_PRIVATE).edit().putBoolean("shuffle",shuffle).putInt("repeat",repeat).apply();}
     private int adjacent(int direction,boolean wrap){
-        java.util.List<Uri> queue=playbackQueue.isEmpty()?tracks:playbackQueue;if(queue.isEmpty())return -1;
+        if(shuffle&&shuffledQueue.isEmpty())rebuildShuffle(selected>=0&&selected<tracks.size()?tracks.get(selected):null);
+        java.util.List<Uri> queue=shuffle?shuffledQueue:playbackQueue.isEmpty()?tracks:playbackQueue;if(queue.isEmpty())return -1;
         Uri current=selected>=0&&selected<tracks.size()?tracks.get(selected):null;int pos=queue.indexOf(current);if(pos<0)pos=direction>0?-1:queue.size();
         for(int offset=1;offset<=queue.size();offset++){int next=pos+direction*offset;if(!wrap&&(next<0||next>=queue.size()))return -1;int index=tracks.indexOf(queue.get(Math.floorMod(next,queue.size())));if(index>=0)return index;}return -1;
     }
@@ -85,8 +97,8 @@ public final class PlaybackService extends Service {
         try{
             promote();
             MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,tracks.get(index));
-            p.setOnPreparedListener(m->{if(m!=player)return;ready=true;if(autoPlay)resume();else publish();});
-            p.setOnCompletionListener(m->{if(m!=player)return;int next=adjacent(1,false);if(next>=0)load(next);else{pause();m.seekTo(0);status="Очередь завершена";publish();}});
+            p.setOnPreparedListener(m->{if(m!=player)return;ready=true;sound.attach(m.getAudioSessionId());if(autoPlay)resume();else publish();});
+            p.setOnCompletionListener(m->{if(m!=player)return;if(repeat==2){m.seekTo(0);resume();return;}int next=adjacent(1,repeat==1);if(next>=0)load(next);else{pause();m.seekTo(0);status="Очередь завершена";publish();}});
             p.setOnErrorListener((m,w,e)->{if(m==player)fail();return true;});p.prepareAsync();
         }catch(Exception e){fail();}
     }
@@ -110,7 +122,7 @@ public final class PlaybackService extends Service {
     int duration(){return ready&&player!=null?player.getDuration():0;}
     String title(){return selected>=0&&selected<names.size()?names.get(selected):"Ничего не играет";}
     private void abandon(){if(focused){audio.abandonAudioFocusRequest(focus);focused=false;}}
-    private void releasePlayer(){ready=false;autoPlay=false;abandon();if(player!=null){player.release();player=null;}}
+    private void releasePlayer(){ready=false;autoPlay=false;abandon();if(sound!=null)sound.detach();if(player!=null){player.release();player=null;}}
     private void fail(){releasePlayer();status="Не удалось открыть аудио";publish();handler.removeCallbacks(expire);handler.postDelayed(expire,1000);}
     private PendingIntent command(String action,int id){return PendingIntent.getService(this,id,new Intent(this,PlaybackService.class).setAction(action),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
     private Notification notification(){

@@ -42,6 +42,8 @@ public final class MainActivity extends Activity {
     private ImageButton miniPlay,fullPlay;
     private ProgressBar miniProgress;
     private SeekBar fullSeek;
+    private ImageButton shuffleButton,repeatButton;
+    private int modeStamp=-1;
     private final TextView[] tabLabels=new TextView[2];
     private PlaylistStore playlists;
     private ImageButton headerMenu,headerSearch;
@@ -120,9 +122,11 @@ public final class MainActivity extends Activity {
         section(content,"МУЗЫКА");
         setting(content,"music","Добавить файлы","Выбор отдельных аудиофайлов",()->pick());
         setting(content,"refresh","Обновить медиатеку","Найти музыку на устройстве",()->requestScan(true));
+        section(content,"ЗВУК");
+        setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.5.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.5.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.6.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.6.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -159,6 +163,10 @@ public final class MainActivity extends Activity {
         LinearLayout controls=horizontal();controls.setGravity(Gravity.CENTER);controls.setPadding(0,dp(16),0,dp(16));ImageButton prev=iconButton("prev","Предыдущий трек",TEXT,PANEL,56);prev.setOnClickListener(v->command(()->service.step(-1)));controls.addView(prev);
         fullPlay=iconButton("play","Воспроизвести",BG,TEAL,76);fullPlay.setOnClickListener(v->toggle());LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(76),dp(76));pp.setMargins(dp(24),0,dp(24),0);controls.addView(fullPlay,pp);
         ImageButton next=iconButton("next","Следующий трек",TEXT,PANEL,56);next.setOnClickListener(v->command(()->service.step(1)));controls.addView(next);playerPage.addView(controls);
+        LinearLayout modes=horizontal();modes.setGravity(Gravity.CENTER);
+        shuffleButton=iconButton("shuffle","Перемешивание",MUTED,SURFACE,48);shuffleButton.setOnClickListener(v->{if(service!=null){service.toggleShuffle();refreshModes();}});modes.addView(shuffleButton);
+        TextView fx=action("Эквалайзер",false);LinearLayout.LayoutParams xp=new LinearLayout.LayoutParams(0,dp(44),1);xp.setMargins(dp(14),0,dp(14),0);modes.addView(fx,xp);fx.setOnClickListener(v->showSound());
+        repeatButton=iconButton("repeat","Повтор выключен",MUTED,SURFACE,48);repeatButton.setOnClickListener(v->{if(service!=null){service.cycleRepeat();refreshModes();}});modes.addView(repeatButton);playerPage.addView(modes);
         fullSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user)elapsed.setText(format(p));}public void onStartTrackingTouch(SeekBar b){seeking=true;}public void onStopTrackingTouch(SeekBar b){if(service!=null)service.seek(b.getProgress());seeking=false;}});
     }
     private void showPage(int dest){
@@ -246,6 +254,7 @@ public final class MainActivity extends Activity {
     private void toggle(){if(service==null)return;if(service.tracks.isEmpty()){showPage(LIBRARY);requestScan(true);}else command(()->service.toggle());}
     private void refresh(){
         if(service==null||miniTitle==null)return;
+        refreshModes();
         if(generation!=service.generation){generation=service.generation;rebuild();}
         int selected=service.selected;boolean playing=service.playing();
         String title=service.title(),artist=selected>=0&&selected<service.metadata.size()?service.metadata.get(selected).artist:"Выберите композицию";
@@ -257,6 +266,29 @@ public final class MainActivity extends Activity {
         int duration=service.duration(),pos=service.position();int progress=duration>0?(int)(1000L*pos/duration):0;if(miniProgress.getProgress()!=progress)miniProgress.setProgress(progress);
         if(page==PLAYER&&!seeking){fullSeek.setEnabled(duration>0);if(fullSeek.getMax()!=Math.max(1,duration))fullSeek.setMax(Math.max(1,duration));if(fullSeek.getProgress()!=pos)fullSeek.setProgress(pos);String a=format(pos),b=format(duration);if(!a.contentEquals(elapsed.getText()))elapsed.setText(a);if(!b.contentEquals(total.getText()))total.setText(b);}
     }
+    private void refreshModes(){
+        if(service==null||shuffleButton==null)return;
+        int stamp=(service.shuffle?4:0)+service.repeat;if(stamp==modeStamp)return;modeStamp=stamp;
+        shuffleButton.setImageDrawable(new Symbol("shuffle",service.shuffle?TEAL:MUTED));shuffleButton.setContentDescription(service.shuffle?"Перемешивание включено":"Перемешивание выключено");shuffleButton.setSelected(service.shuffle);
+        repeatButton.setImageDrawable(new Symbol(service.repeat==2?"repeatOne":"repeat",service.repeat==0?MUTED:TEAL));repeatButton.setContentDescription(service.repeat==0?"Повтор выключен":service.repeat==1?"Повтор очереди":"Повтор трека");repeatButton.setSelected(service.repeat!=0);
+    }
+    private void showSound(){
+        if(service==null||service.sound==null){Toast.makeText(this,"Аудиоядро ещё не готово",Toast.LENGTH_SHORT).show();return;}
+        SoundEngine engine=service.sound;ScrollView scroll=new ScrollView(this);LinearLayout panel=vertical();panel.setPadding(dp(20),dp(8),dp(20),dp(16));scroll.addView(panel);
+        Switch enabled=new Switch(this);enabled.setText("Обработка звука");enabled.setChecked(engine.enabled());panel.addView(enabled,new LinearLayout.LayoutParams(-1,dp(48)));enabled.setOnCheckedChangeListener((v,on)->engine.setEnabled(on));
+        if(!engine.hasEq()&&!engine.hasBass()){TextView hint=text("Запустите трек. Доступность эффектов зависит от устройства и аудиовыхода.",14,MUTED,false);hint.setPadding(0,dp(12),0,dp(12));panel.addView(hint);}
+        final ArrayList<SeekBar> sliders=new ArrayList<>();final ArrayList<TextView> labels=new ArrayList<>();int low=engine.min(),high=engine.max();
+        if(engine.hasEq()){
+            if(engine.presets()>0){TextView presets=action("Предустановки звучания",false);panel.addView(presets,new LinearLayout.LayoutParams(-1,dp(48)));presets.setOnClickListener(v->{String[] names=new String[engine.presets()];for(int i=0;i<names.length;i++)names[i]=engine.presetName(i);new android.app.AlertDialog.Builder(this).setTitle("Предустановки").setItems(names,(d,n)->{engine.preset(n);for(int i=0;i<sliders.size();i++)sliders.get(i).setProgress(engine.level(i)-low);}).show();});}
+            for(int i=0;i<engine.bands();i++){final int b=i;TextView label=text("",13,TEXT,true);panel.addView(label);labels.add(label);SeekBar slider=new SeekBar(this);slider.setMax(Math.max(1,high-low));slider.setProgress(Math.max(0,engine.level(i)-low));slider.setProgressTintList(ColorStateList.valueOf(TEAL));slider.setThumbTintList(ColorStateList.valueOf(TEAL));panel.addView(slider,new LinearLayout.LayoutParams(-1,dp(44)));sliders.add(slider);label.setText(bandLabel(engine.frequency(b),engine.level(b)));
+                slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int p,boolean user){if(user)engine.band(b,p+low);label.setText(bandLabel(engine.frequency(b),engine.level(b)));}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+            }
+        }
+        SeekBar bass=new SeekBar(this);if(engine.hasBass()){TextView label=text("Усиление баса · "+engine.strength()/10+"%",14,TEXT,true);panel.addView(label);bass.setMax(100);bass.setProgress(engine.strength()/10);bass.setProgressTintList(ColorStateList.valueOf(TEAL));bass.setThumbTintList(ColorStateList.valueOf(TEAL));panel.addView(bass,new LinearLayout.LayoutParams(-1,dp(48)));bass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user)engine.bass(p*10);label.setText("Усиление баса · "+p+"%");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});}
+        TextView note=text("Эффекты применяются только к Coldrain Music. При высоких усилениях возможны искажения.",12,MUTED,false);note.setPadding(0,dp(10),0,dp(4));panel.addView(note);
+        android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("Звук").setView(scroll).setNeutralButton("Сбросить",null).setPositiveButton("Готово",null).create();dlg.setOnShowListener(d->dlg.getButton(-3).setOnClickListener(v->{engine.reset();for(int i=0;i<sliders.size();i++)sliders.get(i).setProgress(engine.level(i)-low);bass.setProgress(0);}));dlg.show();
+    }
+    private String bandLabel(int mhz,int mb){float hz=mhz/1000f;return String.format(Locale.ROOT,"%s  ·  %+.1f дБ",hz>=1000?String.format(Locale.ROOT,"%.1f кГц",hz/1000):String.format(Locale.ROOT,"%.0f Гц",hz),mb/100f);}
     private String readPermission(){return Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_AUDIO:Manifest.permission.READ_EXTERNAL_STORAGE;}
     private void requestScan(boolean ask){
         if(checkSelfPermission(readPermission())!=PackageManager.PERMISSION_GRANTED){if(ask)requestPermissions(new String[]{readPermission()},40);else rebuild();return;}
@@ -298,6 +330,9 @@ public final class MainActivity extends Activity {
                 case "library":canvas.drawRoundRect(4,4,8,20,1,1,p);canvas.drawRoundRect(11,4,15,20,1,1,p);canvas.drawLine(18,5,21,19,p);break;
                 case "album":canvas.drawCircle(12,12,9,p);canvas.drawCircle(12,12,2,p);break;
                 case "settings":canvas.drawCircle(12,12,4,p);canvas.drawCircle(12,12,8,p);for(int i=0;i<8;i++){double a=i*Math.PI/4;canvas.drawLine((float)(12+8*Math.cos(a)),(float)(12+8*Math.sin(a)),(float)(12+10*Math.cos(a)),(float)(12+10*Math.sin(a)),p);}break;
+                case "equalizer":for(int i=0;i<3;i++){int x=5+i*7,y=5+i*5;canvas.drawLine(x,3,x,21,p);canvas.drawCircle(x,y,2,p);}break;
+                case "shuffle":lines(canvas,3,6,7,6,17,18,21,18);lines(canvas,17,14,21,18,17,22);lines(canvas,3,18,7,18,17,6,21,6);lines(canvas,17,2,21,6,17,10);break;
+                case "repeat":case "repeatOne":lines(canvas,4,10,4,6,20,6);lines(canvas,16,2,20,6,16,10);lines(canvas,20,14,20,18,4,18);lines(canvas,8,14,4,18,8,22);if(name.equals("repeatOne")){lines(canvas,11,11,13,9,13,15);}break;
                 case "menu":for(int i=0;i<3;i++)canvas.drawLine(4,6+i*6,20,6+i*6,p);break;
                 case "plus":canvas.drawLine(5,12,19,12,p);canvas.drawLine(12,5,12,19,p);break;
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++)canvas.drawCircle(12,5+i*7,1.7f,p);break;
