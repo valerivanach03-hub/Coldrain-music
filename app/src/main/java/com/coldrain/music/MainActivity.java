@@ -42,7 +42,9 @@ public final class MainActivity extends Activity {
     private ImageButton miniPlay,fullPlay;
     private ProgressBar miniProgress;
     private SeekBar fullSeek;
-    private final TextView[] tabLabels=new TextView[3];
+    private final TextView[] tabLabels=new TextView[2];
+    private PlaylistStore playlists;
+    private ImageButton headerMenu,headerSearch;
     private final LinearLayout[] navItems=new LinearLayout[3];
     private final ImageView[] navIcons=new ImageView[3];
     private final TextView[] navLabels=new TextView[3];
@@ -67,7 +69,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        library=new Library(this);updater=new Updater(this);
+        library=new Library(this);updater=new Updater(this);playlists=new PlaylistStore(this);
         root=vertical();root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             int bottom=Math.max(insets.getSystemWindowInsetBottom(),0);
@@ -80,15 +82,11 @@ public final class MainActivity extends Activity {
         setContentView(root);root.requestFocus();showPage(LIBRARY);updater.check(false);
     }
     private void buildHeader(){
-        header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),dp(10),dp(12),dp(8));
-        LinearLayout titles=vertical();
-        TextView brand=text("COLDRAIN / MUSIC",11,TEAL,true);brand.setLetterSpacing(.11f);titles.addView(brand);
-        heading=text("Медиатека",28,TEXT,true);titles.addView(heading);
-        subtitle=text("Ваша музыка. Ваш ритм.",12,MUTED,false);titles.addView(subtitle);
-        header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-        ImageButton menu=iconButton("more","Действия медиатеки",MUTED,SURFACE,48);
-        menu.setOnClickListener(v->{PopupMenu p=new PopupMenu(this,menu);p.getMenu().add("Добавить файлы").setOnMenuItemClickListener(i->{pick();return true;});p.getMenu().add("Обновить медиатеку").setOnMenuItemClickListener(i->{requestScan(true);return true;});p.getMenu().add("Настройки").setOnMenuItemClickListener(i->{showPage(SETTINGS);return true;});p.show();});
-        header.addView(menu);root.addView(header);
+        header=horizontal();header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(8),dp(2),dp(8),dp(2));
+        headerMenu=iconButton("menu","Настройки",TEAL,BG,48);
+        headerMenu.setOnClickListener(v->showPage(page==SETTINGS?LIBRARY:SETTINGS));header.addView(headerMenu);
+        heading=text("COLDRAIN / MUSIC",16,TEAL,true);heading.setGravity(Gravity.CENTER);heading.setLetterSpacing(.06f);heading.setSingleLine(true);header.addView(heading,new LinearLayout.LayoutParams(0,dp(48),1));
+        headerSearch=iconButton("search","Поиск",TEAL,BG,48);headerSearch.setOnClickListener(v->showPage(page==SEARCH?LIBRARY:SEARCH));header.addView(headerSearch);root.addView(header);
     }
     private void buildLibrary(){
         libraryPage=vertical();libraryPage.setPadding(dp(16),0,dp(16),0);body.addView(libraryPage,new FrameLayout.LayoutParams(-1,-1));
@@ -100,12 +98,13 @@ public final class MainActivity extends Activity {
         libraryPage.addView(searchBox);
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){filter=s.toString().trim().toLowerCase(Locale.ROOT);handler.removeCallbacks(searchDebounce);handler.postDelayed(searchDebounce,120);}public void afterTextChanged(Editable e){}});
         search.setOnEditorActionListener((v,id,event)->{hideKeyboard();return true;});
-        tabs=horizontal();tabs.setPadding(0,dp(10),0,dp(8));String[] labels={"Треки","Альбомы","Исполнители"};
-        for(int i=0;i<3;i++){final int mode=i;TextView t=text(labels[i],14,TEXT,true);t.setGravity(Gravity.CENTER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),1);if(i>0)lp.leftMargin=dp(6);tabs.addView(t,lp);tabLabels[i]=t;t.setOnClickListener(v->{grouping=mode;group=null;rebuild();updateTabs();});}
-        libraryPage.addView(tabs);count=text("",12,MUTED,false);count.setPadding(dp(4),dp(4),0,dp(8));libraryPage.addView(count);
+        tabs=horizontal();tabs.setPadding(0,dp(4),0,dp(4));String[] labels={"Треки","Плейлисты"};
+        for(int i=0;i<2;i++){final int mode=i;TextView t=text(labels[i],14,TEXT,true);t.setGravity(Gravity.CENTER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(38),1);if(i>0)lp.leftMargin=dp(6);tabs.addView(t,lp);tabLabels[i]=t;t.setOnClickListener(v->{grouping=mode;group=null;rebuild();updateTabs();});}
+        libraryPage.addView(tabs);count=text("",12,MUTED,false);count.setPadding(dp(4),dp(4),0,dp(4));libraryPage.addView(count);
         listArea=new FrameLayout(this);libraryPage.addView(listArea,new LinearLayout.LayoutParams(-1,0,1));
         list=new ListView(this);list.setDivider(null);list.setSelector(new android.graphics.drawable.ColorDrawable(0x1565c3c5));list.setClipToPadding(false);list.setPadding(0,0,0,dp(8));adapter=new TrackAdapter();list.setAdapter(adapter);
-        list.setOnItemClickListener((p,v,pos,id)->{if(pos>=rows.size())return;Row r=rows.get(pos);if(r.index==-2){group=null;rebuild();}else if(r.index==-1){group=r.title;rebuild();list.setSelection(0);}else command(()->service.load(r.index));});
+        list.setOnItemClickListener((p,v,pos,id)->{if(pos>=rows.size())return;Row r=rows.get(pos);if(r.index==-3){createPlaylist(null);}else if(r.index==-2){group=null;rebuild();}else if(r.index==-1){group=r.title;rebuild();list.setSelection(0);}else playRow(r);});
+        list.setOnItemLongClickListener((p,v,pos,id)->{if(pos<rows.size())rowMenu(v,rows.get(pos));return true;});
         listArea.addView(list,new FrameLayout.LayoutParams(-1,-1));
         empty=vertical();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(16),dp(12),dp(16),dp(12));
         ImageView art=iconImage("music",TEAL,42);art.setBackground(round(PANEL,26));art.setPadding(dp(18),dp(18),dp(18),dp(18));empty.addView(art,new LinearLayout.LayoutParams(dp(84),dp(84)));
@@ -123,7 +122,7 @@ public final class MainActivity extends Activity {
         setting(content,"refresh","Обновить медиатеку","Найти музыку на устройстве",()->requestScan(true));
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.4.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.4.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.5.0",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.5.0\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -133,18 +132,18 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);parent.addView(r,lp);r.setOnClickListener(v->run.run());r.setFocusable(true);
     }
     private void buildMini(){
-        mini=vertical();mini.setBackground(round(PANEL,18));mini.setPadding(dp(10),dp(6),dp(4),dp(2));
+        mini=vertical();mini.setBackground(round(PANEL,18));mini.setPadding(dp(8),dp(2),dp(4),dp(2));
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);
-        miniCover=coverView();row.addView(miniCover,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        LinearLayout info=vertical();info.setPadding(dp(10),0,0,0);miniTitle=text("Ничего не играет",15,TEXT,true);ellipsize(miniTitle);miniArtist=text("Выберите композицию",12,MUTED,false);ellipsize(miniArtist);info.addView(miniTitle);info.addView(miniArtist);row.addView(info,new LinearLayout.LayoutParams(0,dp(52),1));info.setGravity(Gravity.CENTER_VERTICAL);info.setOnClickListener(v->showPage(PLAYER));miniCover.setOnClickListener(v->showPage(PLAYER));
+        miniCover=coverView();row.addView(miniCover,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout info=vertical();info.setPadding(dp(10),0,0,0);miniTitle=text("Ничего не играет",15,TEXT,true);ellipsize(miniTitle);miniArtist=text("Выберите композицию",12,MUTED,false);ellipsize(miniArtist);info.addView(miniTitle);info.addView(miniArtist);row.addView(info,new LinearLayout.LayoutParams(0,dp(48),1));info.setGravity(Gravity.CENTER_VERTICAL);info.setOnClickListener(v->showPage(PLAYER));miniCover.setOnClickListener(v->showPage(PLAYER));
         miniPlay=iconButton("play","Воспроизвести",BG,TEAL,48);miniPlay.setOnClickListener(v->toggle());row.addView(miniPlay);ImageButton next=iconButton("next","Следующий трек",TEXT,PANEL,48);next.setOnClickListener(v->command(()->service.step(1)));row.addView(next);mini.addView(row);
         miniProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);miniProgress.setMax(1000);miniProgress.setProgressTintList(ColorStateList.valueOf(TEAL));miniProgress.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));mini.addView(miniProgress,new LinearLayout.LayoutParams(-1,dp(4)));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(12),dp(4),dp(12),dp(4));root.addView(mini,lp);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(dp(12),dp(2),dp(12),dp(2));root.addView(mini,lp);
     }
     private void buildNav(){
-        nav=horizontal();nav.setPadding(dp(10),dp(4),dp(10),dp(6));String[] icons={"library","search","settings"};String[] labels={"Медиатека","Поиск","Настройки"};
-        for(int i=0;i<3;i++){final int dest=i;LinearLayout item=vertical();item.setGravity(Gravity.CENTER);item.setPadding(dp(4),dp(3),dp(4),dp(3));navItems[i]=item;ImageView iv=iconImage(icons[i],MUTED,23);navIcons[i]=iv;item.addView(iv,new LinearLayout.LayoutParams(dp(24),dp(24)));TextView t=text(labels[i],11,MUTED,true);t.setGravity(Gravity.CENTER);navLabels[i]=t;item.addView(t);nav.addView(item,new LinearLayout.LayoutParams(0,dp(56),1));item.setOnClickListener(v->showPage(dest));item.setFocusable(true);item.setContentDescription(labels[i]);}
-        root.addView(nav);updateNav();
+        nav=horizontal();nav.setPadding(dp(12),dp(2),dp(12),dp(4));LinearLayout item=vertical();item.setGravity(Gravity.CENTER);item.setBackground(ripple(PANEL,16));
+        item.addView(iconImage("music",TEAL,20),new LinearLayout.LayoutParams(dp(20),dp(20)));TextView label=text("Музыка",11,TEAL,true);label.setGravity(Gravity.CENTER);item.addView(label);
+        item.setContentDescription("Музыка");item.setFocusable(true);item.setOnClickListener(v->showPage(LIBRARY));nav.addView(item,new LinearLayout.LayoutParams(-1,dp(46)));root.addView(nav);
     }
     private void buildPlayer(){
         playerPage=vertical();playerPage.setPadding(dp(22),dp(8),dp(22),dp(12));body.addView(playerPage,new FrameLayout.LayoutParams(-1,-1));
@@ -168,43 +167,78 @@ public final class MainActivity extends Activity {
         if(dest==SEARCH&&page!=SEARCH){group=null;grouping=0;}
         page=dest;boolean playingPage=dest==PLAYER,libraryVisible=dest==LIBRARY||dest==SEARCH;
         header.setVisibility(playingPage?View.GONE:View.VISIBLE);libraryPage.setVisibility(libraryVisible?View.VISIBLE:View.GONE);settingsPage.setVisibility(dest==SETTINGS?View.VISIBLE:View.GONE);playerPage.setVisibility(playingPage?View.VISIBLE:View.GONE);mini.setVisibility(playingPage?View.GONE:View.VISIBLE);nav.setVisibility(playingPage?View.GONE:View.VISIBLE);
-        heading.setText(dest==SETTINGS?"Настройки":dest==SEARCH?"Поиск":"Медиатека");subtitle.setText(dest==SETTINGS?"Настройте Coldrain под себя":dest==SEARCH?"Найдите любимую музыку":"Ваша музыка. Ваш ритм.");
+        heading.setText(dest==SETTINGS?"НАСТРОЙКИ":dest==SEARCH?"ПОИСК":"COLDRAIN / MUSIC");headerMenu.setImageDrawable(new Symbol(dest==SETTINGS?"back":"menu",TEAL));headerMenu.setContentDescription(dest==SETTINGS?"Назад":"Настройки");headerSearch.setImageDrawable(new Symbol(dest==SEARCH?"close":"search",TEAL));headerSearch.setContentDescription(dest==SEARCH?"Закрыть поиск":"Поиск");
         searchBox.setVisibility(dest==SEARCH?View.VISIBLE:View.GONE);tabs.setVisibility(dest==LIBRARY?View.VISIBLE:View.GONE);
-        updateTabs();updateNav();rebuild();refresh();
+        updateTabs();rebuild();refresh();
         if(dest==SEARCH){search.requestFocus();search.post(()->{if(page==SEARCH)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(search,InputMethodManager.SHOW_IMPLICIT);});}
     }
     private void updateTabs(){for(int i=0;i<tabLabels.length;i++){TextView t=tabLabels[i];if(t!=null){t.setTextColor(i==grouping?BG:MUTED);t.setBackground(ripple(i==grouping?TEAL:PANEL,22));t.setSelected(i==grouping);}}}
-    private void updateNav(){for(int i=0;i<3;i++){if(navItems[i]==null)continue;boolean active=i==page;navItems[i].setBackground(ripple(active?PANEL:BG,16));navIcons[i].setColorFilter(active?TEAL:MUTED);navLabels[i].setTextColor(active?TEAL:MUTED);navItems[i].setSelected(active);}}
     @Override public void onBackPressed(){if(page==PLAYER){showPage(previousPage);return;}if(page==LIBRARY&&group!=null){group=null;rebuild();return;}if(page!=LIBRARY){showPage(LIBRARY);return;}super.onBackPressed();}
     private static final class Row {final int index;final String title,detail;final Uri art;Row(int i,String t,String d,Uri a){index=i;title=t;detail=d;art=a;}}
     private void rebuild(){
         if(adapter==null)return;rows.clear();int matched=0,totalCount=service==null?0:service.metadata.size();
-        if(service!=null){
-            if(page==LIBRARY&&grouping!=0&&group==null){
-                TreeMap<String,ArrayList<Library.Track>> groups=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-                for(Library.Track t:service.metadata){String key=grouping==1?t.album:t.artist;groups.computeIfAbsent(key,k->new ArrayList<>()).add(t);}
-                for(Map.Entry<String,ArrayList<Library.Track>> e:groups.entrySet())rows.add(new Row(-1,e.getKey(),e.getValue().size()+" треков",e.getValue().get(0).uri));
-                matched=rows.size();
-            }else{
-                if(page==LIBRARY&&group!=null)rows.add(new Row(-2,"Назад",group,null));
-                for(int i=0;i<service.metadata.size();i++){Library.Track t=service.metadata.get(i);if(page==LIBRARY&&group!=null&&!group.equalsIgnoreCase(grouping==1?t.album:t.artist))continue;if(page==SEARCH&&!(t.title+" "+t.artist+" "+t.album).toLowerCase(Locale.ROOT).contains(filter))continue;rows.add(new Row(i,t.title,t.artist+" · "+t.album,t.uri));matched++;}
+        boolean playlistPage=page==LIBRARY&&grouping==1;
+        if(playlistPage&&group==null){
+            rows.add(new Row(-3,"Создать плейлист","Новая подборка",null));
+            for(String name:playlists.names()){ArrayList<String> items=playlists.get(name);Uri art=items.isEmpty()?null:Uri.parse(items.get(0));rows.add(new Row(-1,name,items.size()+" треков",art));}
+            matched=playlists.names().size();
+        }else{
+            if(playlistPage&&group!=null)rows.add(new Row(-2,"Назад",group,null));
+            if(service!=null){
+                if(playlistPage&&group!=null){for(String uri:playlists.get(group)){int i=service.tracks.indexOf(Uri.parse(uri));if(i>=0){Library.Track t=service.metadata.get(i);rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}}}
+                else for(int i=0;i<service.metadata.size();i++){Library.Track t=service.metadata.get(i);if(page==SEARCH&&!(t.title+" "+t.artist+" "+t.album).toLowerCase(Locale.ROOT).contains(filter))continue;rows.add(new Row(i,t.title,t.artist,t.uri));matched++;}
             }
         }
-        count.setText(scanning?"Поиск музыки…":!scanError.isEmpty()?scanError:page==LIBRARY&&grouping!=0&&group==null?(grouping==1?"Альбомов: ":"Исполнителей: ")+matched:"Треков: "+matched+(page==SEARCH?" / "+totalCount:""));
+        count.setText(scanning?"Поиск музыки…":!scanError.isEmpty()?scanError:playlistPage&&group==null?"Плейлистов: "+matched:"Треков: "+matched+(page==SEARCH?" / "+totalCount:""));
         boolean noRows=rows.isEmpty();list.setVisibility(noRows?View.GONE:View.VISIBLE);empty.setVisibility(noRows?View.VISIBLE:View.GONE);
         boolean noMatch=page==SEARCH&&totalCount>0;
         emptyTitle.setText(scanning?"Ищем музыку…":noMatch?"Ничего не найдено":"Здесь будет ваша музыка");
         emptyText.setText(noMatch?"Попробуйте другое название или имя исполнителя.":checkSelfPermission(readPermission())!=PackageManager.PERMISSION_GRANTED?"Разрешите доступ к аудио или выберите файлы вручную.":"Добавьте музыку или обновите медиатеку.");
         emptyAction.setText(noMatch?"Очистить поиск":"Найти музыку");emptyAction.setOnClickListener(v->{if(noMatch)search.setText("");else requestScan(true);});adapter.notifyDataSetChanged();
     }
+    private void playRow(Row row){
+        if(service==null||row.art==null)return;
+        ArrayList<Uri> queue=new ArrayList<>();
+        if(page==LIBRARY&&grouping==1&&group!=null){for(String uri:playlists.get(group)){Uri u=Uri.parse(uri);if(service.tracks.contains(u))queue.add(u);}}
+        else queue.addAll(service.tracks);
+        command(()->service.playQueue(queue,row.art));
+    }
+    private void createPlaylist(Uri first){
+        EditText input=new EditText(this);input.setSingleLine(true);input.setHint("Название плейлиста");input.setSelectAllOnFocus(true);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Новый плейлист").setView(input).setNegativeButton("Отмена",null).setPositiveButton("Создать",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{String name=input.getText().toString().trim();if(!playlists.create(name)){input.setError("Введите уникальное название");return;}if(first!=null)playlists.add(name,first.toString());dialog.dismiss();rebuild();}));dialog.show();
+    }
+    private void addToPlaylist(Uri uri){
+        ArrayList<String> names=playlists.names();names.add("＋ Новый плейлист");
+        new android.app.AlertDialog.Builder(this).setTitle("Добавить в плейлист").setItems(names.toArray(new String[0]),(d,n)->{if(n==names.size()-1)createPlaylist(uri);else{playlists.add(names.get(n),uri.toString());rebuild();Toast.makeText(this,"Добавлено",Toast.LENGTH_SHORT).show();}}).show();
+    }
+    private void chooseTracks(String name){
+        if(service==null||service.tracks.isEmpty()){Toast.makeText(this,"Сначала добавьте музыку в медиатеку",Toast.LENGTH_SHORT).show();return;}
+        ArrayList<Uri> uris=new ArrayList<>(service.tracks);String[] titles=service.names.toArray(new String[0]);boolean[] chosen=new boolean[uris.size()];ArrayList<String> existing=playlists.get(name);
+        for(int i=0;i<uris.size();i++)chosen[i]=existing.contains(uris.get(i).toString());
+        new android.app.AlertDialog.Builder(this).setTitle("Треки плейлиста").setMultiChoiceItems(titles,chosen,(d,i,on)->chosen[i]=on).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{ArrayList<String> result=new ArrayList<>();for(int i=0;i<uris.size();i++)if(chosen[i])result.add(uris.get(i).toString());playlists.replace(name,result);rebuild();}).show();
+    }
+    private void rowMenu(View anchor,Row row){
+        if(row.index==-3){createPlaylist(null);return;}
+        PopupMenu p=new PopupMenu(this,anchor);
+        if(row.index>=0&&row.art!=null){
+            p.getMenu().add("Добавить в плейлист").setOnMenuItemClickListener(i->{addToPlaylist(row.art);return true;});
+            if(page==LIBRARY&&grouping==1&&group!=null)p.getMenu().add("Убрать из плейлиста").setOnMenuItemClickListener(i->{playlists.remove(group,row.art.toString());rebuild();return true;});
+        }else if(row.index==-1||row.index==-2){
+            String name=row.index==-1?row.title:group;
+            p.getMenu().add("Изменить состав").setOnMenuItemClickListener(i->{chooseTracks(name);return true;});
+            p.getMenu().add("Удалить плейлист").setOnMenuItemClickListener(i->{new android.app.AlertDialog.Builder(this).setTitle("Удалить «"+name+"»?").setMessage("Музыкальные файлы останутся на устройстве.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->{playlists.delete(name);if(name.equals(group))group=null;rebuild();}).show();return true;});
+        }
+        if(p.getMenu().size()>0)p.show();
+    }
     private final class TrackAdapter extends BaseAdapter{
         public int getCount(){return rows.size();}public Object getItem(int p){return rows.get(p);}public long getItemId(int p){return p;}
         public View getView(int p,View convert,ViewGroup parent){
-            LinearLayout row;if(convert instanceof LinearLayout)row=(LinearLayout)convert;else{row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(7),dp(8),dp(7));row.setMinimumHeight(dp(66));ImageView image=coverView();row.addView(image,new LinearLayout.LayoutParams(dp(48),dp(48)));LinearLayout text=vertical();text.setPadding(dp(12),0,dp(8),0);TextView a=MainActivity.this.text("",15,TEXT,true),b=MainActivity.this.text("",12,MUTED,false);ellipsize(a);ellipsize(b);text.addView(a);text.addView(b);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));ImageView trailing=iconImage("chevron",MUTED,20);row.addView(trailing,new LinearLayout.LayoutParams(dp(20),dp(20)));}
+            LinearLayout row;if(convert instanceof LinearLayout)row=(LinearLayout)convert;else{row=horizontal();row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(4),dp(3),dp(0),dp(3));row.setMinimumHeight(dp(50));ImageView image=coverView();row.addView(image,new LinearLayout.LayoutParams(dp(40),dp(40)));LinearLayout text=vertical();text.setPadding(dp(10),0,dp(4),0);TextView a=MainActivity.this.text("",15,TEXT,true),b=MainActivity.this.text("",12,MUTED,false);ellipsize(a);ellipsize(b);text.addView(a);text.addView(b);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));ImageButton trailing=iconButton("more","Действия",MUTED,BG,48);trailing.setFocusable(false);row.addView(trailing);}
             Row data=rows.get(p);ImageView image=(ImageView)row.getChildAt(0);LinearLayout txt=(LinearLayout)row.getChildAt(1);TextView a=(TextView)txt.getChildAt(0),b=(TextView)txt.getChildAt(1);ImageView trailing=(ImageView)row.getChildAt(2);
             boolean active=service!=null&&data.index>=0&&service.selected==data.index;row.setBackground(active?round(PANEL,12):null);
-            a.setText(data.title);a.setTextColor(active?TEAL:TEXT);b.setText(data.detail);trailing.setImageDrawable(new Symbol(data.index<0?"chevron":active&&service.playing()?"pause":"play",active?TEAL:MUTED));
-            image.setTag(data.art);image.setImageDrawable(new Symbol(data.index==-2?"back":data.index==-1?"album":"music",TEAL));if(data.art!=null)library.cover(data.art,(key,bitmap)->{if(key.equals(image.getTag()))image.setImageBitmap(bitmap);});
+            a.setText(data.title);a.setTextColor(active?TEAL:TEXT);b.setText(data.detail);trailing.setImageDrawable(new Symbol(data.index==-3?"plus":"more",active?TEAL:MUTED));trailing.setOnClickListener(v->rowMenu(v,data));
+            image.setTag(data.art);image.setImageDrawable(new Symbol(data.index==-3?"plus":data.index==-2?"back":data.index==-1?"library":"music",TEAL));if(data.art!=null)library.cover(data.art,(key,bitmap)->{if(key.equals(image.getTag()))image.setImageBitmap(bitmap);});
             return row;
         }
     }
@@ -264,6 +298,8 @@ public final class MainActivity extends Activity {
                 case "library":canvas.drawRoundRect(4,4,8,20,1,1,p);canvas.drawRoundRect(11,4,15,20,1,1,p);canvas.drawLine(18,5,21,19,p);break;
                 case "album":canvas.drawCircle(12,12,9,p);canvas.drawCircle(12,12,2,p);break;
                 case "settings":canvas.drawCircle(12,12,4,p);canvas.drawCircle(12,12,8,p);for(int i=0;i<8;i++){double a=i*Math.PI/4;canvas.drawLine((float)(12+8*Math.cos(a)),(float)(12+8*Math.sin(a)),(float)(12+10*Math.cos(a)),(float)(12+10*Math.sin(a)),p);}break;
+                case "menu":for(int i=0;i<3;i++)canvas.drawLine(4,6+i*6,20,6+i*6,p);break;
+                case "plus":canvas.drawLine(5,12,19,12,p);canvas.drawLine(12,5,12,19,p);break;
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++)canvas.drawCircle(12,5+i*7,1.7f,p);break;
                 case "close":canvas.drawLine(6,6,18,18,p);canvas.drawLine(18,6,6,18,p);break;
                 case "chevron":lines(canvas,9,5,16,12,9,19);break;

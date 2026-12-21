@@ -12,6 +12,7 @@ import java.util.ArrayList;
 public final class PlaybackService extends Service {
     final ArrayList<Uri> tracks=new ArrayList<>();
     final ArrayList<String> names=new ArrayList<>();
+    private final ArrayList<Uri> playbackQueue=new ArrayList<>();
     final ArrayList<Library.Track> metadata=new ArrayList<>();
     private final java.util.HashSet<Uri> manual=new java.util.HashSet<>();
     int selected=-1, generation=0;
@@ -72,6 +73,12 @@ public final class PlaybackService extends Service {
         for(Library.Track t:next.values()){if(t.uri.equals(current))selected=tracks.size();tracks.add(t.uri);names.add(t.title);metadata.add(t);}
         generation++;
     }
+    void playQueue(java.util.List<Uri> queue,Uri chosen){playbackQueue.clear();playbackQueue.addAll(queue);int index=tracks.indexOf(chosen);if(index>=0)load(index);}
+    private int adjacent(int direction,boolean wrap){
+        java.util.List<Uri> queue=playbackQueue.isEmpty()?tracks:playbackQueue;if(queue.isEmpty())return -1;
+        Uri current=selected>=0&&selected<tracks.size()?tracks.get(selected):null;int pos=queue.indexOf(current);if(pos<0)pos=direction>0?-1:queue.size();
+        for(int offset=1;offset<=queue.size();offset++){int next=pos+direction*offset;if(!wrap&&(next<0||next>=queue.size()))return -1;int index=tracks.indexOf(queue.get(Math.floorMod(next,queue.size())));if(index>=0)return index;}return -1;
+    }
     void load(int index){
         if(index<0||index>=tracks.size())return;
         releasePlayer();selected=index;generation++;autoPlay=true;status="Загрузка…";handler.removeCallbacks(expire);
@@ -79,7 +86,7 @@ public final class PlaybackService extends Service {
             promote();
             MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,tracks.get(index));
             p.setOnPreparedListener(m->{if(m!=player)return;ready=true;if(autoPlay)resume();else publish();});
-            p.setOnCompletionListener(m->{if(m!=player)return;if(selected+1<tracks.size())load(selected+1);else{pause();m.seekTo(0);status="Очередь завершена";publish();}});
+            p.setOnCompletionListener(m->{if(m!=player)return;int next=adjacent(1,false);if(next>=0)load(next);else{pause();m.seekTo(0);status="Очередь завершена";publish();}});
             p.setOnErrorListener((m,w,e)->{if(m==player)fail();return true;});p.prepareAsync();
         }catch(Exception e){fail();}
     }
@@ -96,7 +103,7 @@ public final class PlaybackService extends Service {
         handler.removeCallbacks(expire);handler.postDelayed(expire,60000);
     }
     void toggle(){if(playing()||autoPlay)pause();else resume();}
-    void step(int d){if(!tracks.isEmpty())load((Math.max(0,selected)+d+tracks.size())%tracks.size());}
+    void step(int d){int next=adjacent(d,true);if(next>=0)load(next);}
     void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));publish();}}
     boolean playing(){return ready&&player!=null&&player.isPlaying();}
     int position(){return ready&&player!=null?player.getCurrentPosition():0;}
