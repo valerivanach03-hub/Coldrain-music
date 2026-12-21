@@ -20,6 +20,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<String> names=new ArrayList<>();
     private PlaybackService service;
     private boolean bound,seeking;
+    private Intent pendingSelection;
     private int generation=-1;
     private TextView title,status,time;
     private Button play;
@@ -27,7 +28,7 @@ public final class MainActivity extends Activity {
     private ArrayAdapter<String> adapter;
     private Updater updater;
     private final ServiceConnection connection=new ServiceConnection(){
-        public void onServiceConnected(ComponentName n,IBinder b){service=((PlaybackService.LocalBinder)b).get();generation=-1;refresh();}
+        public void onServiceConnected(ComponentName n,IBinder b){service=((PlaybackService.LocalBinder)b).get();generation=-1;refresh();if(pendingSelection!=null){Intent data=pendingSelection;pendingSelection=null;consumeSelection(data);}}
         public void onServiceDisconnected(ComponentName n){service=null;}
     };
     private final Runnable ticker=new Runnable(){public void run(){refresh();handler.postDelayed(this,500);}};
@@ -64,7 +65,10 @@ public final class MainActivity extends Activity {
     }
     private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(i,PICK);}catch(ActivityNotFoundException e){status.setText("Нет приложения для выбора файлов");}}
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null||service==null)return;
+        super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null)return;
+        if(service==null){pendingSelection=data;return;}consumeSelection(data);
+    }
+    private void consumeSelection(Intent data){
         ClipData clips=data.getClipData();if(clips!=null){for(int i=0;i<clips.getItemCount();i++)add(clips.getItemAt(i).getUri());}else if(data.getData()!=null)add(data.getData());refresh();
         if(service.selected<0&&!service.tracks.isEmpty())command(()->service.load(0));
     }
