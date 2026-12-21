@@ -12,6 +12,8 @@ import java.util.ArrayList;
 public final class PlaybackService extends Service {
     final ArrayList<Uri> tracks=new ArrayList<>();
     final ArrayList<String> names=new ArrayList<>();
+    final ArrayList<Library.Track> metadata=new ArrayList<>();
+    private final java.util.HashSet<Uri> manual=new java.util.HashSet<>();
     int selected=-1, generation=0;
     String status="Выберите аудиофайл";
     private MediaPlayer player;
@@ -55,11 +57,21 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
     void add(Uri uri,String name){
-        if(tracks.contains(uri))return;
-        tracks.add(uri);names.add(name);generation++;save();
+        if(manual.add(uri)){if(!tracks.contains(uri)){tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));}generation++;save();}
     }
-    private void save(){JSONArray a=new JSONArray();for(int i=0;i<tracks.size();i++){JSONObject o=new JSONObject();try{o.put("uri",tracks.get(i).toString());o.put("name",names.get(i));a.put(o);}catch(JSONException ignored){}}getSharedPreferences("library",MODE_PRIVATE).edit().putString("tracks",a.toString()).apply();}
-    private void restore(){try{JSONArray a=new JSONArray(getSharedPreferences("library",MODE_PRIVATE).getString("tracks","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);tracks.add(Uri.parse(o.getString("uri")));names.add(o.getString("name"));}}catch(JSONException ignored){}generation++;}
+    private void save(){JSONArray a=new JSONArray();for(int i=0;i<tracks.size();i++){if(!manual.contains(tracks.get(i)))continue;JSONObject o=new JSONObject();try{o.put("uri",tracks.get(i).toString());o.put("name",names.get(i));a.put(o);}catch(JSONException ignored){}}getSharedPreferences("library",MODE_PRIVATE).edit().putString("tracks",a.toString()).apply();}
+    private void restore(){try{JSONArray a=new JSONArray(getSharedPreferences("library",MODE_PRIVATE).getString("tracks","[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);Uri uri=Uri.parse(o.getString("uri"));String name=o.getString("name");manual.add(uri);tracks.add(uri);names.add(name);metadata.add(new Library.Track(uri,name,null,null,0));}}catch(JSONException ignored){}generation++;}
+    void mergeLibrary(ArrayList<Library.Track> rows){
+        Uri current=selected>=0&&selected<tracks.size()?tracks.get(selected):null;
+        Library.Track active=selected>=0&&selected<metadata.size()?metadata.get(selected):null;
+        java.util.LinkedHashMap<Uri,Library.Track> next=new java.util.LinkedHashMap<>();
+        for(Library.Track t:rows)next.put(t.uri,t);
+        for(Library.Track t:metadata)if(manual.contains(t.uri)||t.uri.equals(current))next.putIfAbsent(t.uri,t);
+        if(current!=null&&active!=null)next.putIfAbsent(current,active);
+        tracks.clear();names.clear();metadata.clear();selected=-1;
+        for(Library.Track t:next.values()){if(t.uri.equals(current))selected=tracks.size();tracks.add(t.uri);names.add(t.title);metadata.add(t);}
+        generation++;
+    }
     void load(int index){
         if(index<0||index>=tracks.size())return;
         releasePlayer();selected=index;generation++;autoPlay=true;status="Загрузка…";handler.removeCallbacks(expire);
@@ -113,7 +125,7 @@ public final class PlaybackService extends Service {
         if(session==null)return;
         int state=playing()?PlaybackState.STATE_PLAYING:autoPlay&&!ready?PlaybackState.STATE_BUFFERING:ready?PlaybackState.STATE_PAUSED:PlaybackState.STATE_STOPPED;
         session.setActive(selected>=0);
-        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title()).putLong(MediaMetadata.METADATA_KEY_DURATION,duration()).build());
+        session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title()).putString(MediaMetadata.METADATA_KEY_ARTIST,selected>=0&&selected<metadata.size()?metadata.get(selected).artist:"").putString(MediaMetadata.METADATA_KEY_ALBUM,selected>=0&&selected<metadata.size()?metadata.get(selected).album:"").putLong(MediaMetadata.METADATA_KEY_DURATION,duration()).build());
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_STOP).setState(state,position(),playing()?1f:0f).build());
         if(foreground)getSystemService(NotificationManager.class).notify(10,notification());
     }
