@@ -25,7 +25,7 @@ final class Updater {
     private void ui(Runnable r){activity.runOnUiThread(()->{if(!closed&&!activity.isFinishing()&&!activity.isDestroyed())r.run();});}
     void check(boolean manual){
         if(busy||closed)return;
-        if(manual && new File(activity.getCacheDir(),"verified-update.apk").isFile()){install();return;}
+        if(manual && new File(activity.getCacheDir(),"verified-update.apk").isFile()){File cached=new File(activity.getCacheDir(),"verified-update.apk");try{validate(cached);install();return;}catch(Exception e){cached.delete();}}
         busy=true;
         if(manual)toast("Проверка обновлений…");
         io.execute(()->{try{
