@@ -42,6 +42,8 @@ public final class MainActivity extends Activity {
     private ImageButton miniPlay,fullPlay;
     private ProgressBar miniProgress;
     private SeekBar fullSeek,volumeSeek;
+    private TextView nextTrackTitle;
+    private String shownNextTitle="";
     private PlayRing playRing;
     private ImageView previousCover,nextCover;
     private Uri previousArt,nextArt;
@@ -140,7 +142,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.9.3",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.3\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.9.4",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.4\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -170,7 +172,7 @@ public final class MainActivity extends Activity {
         LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton back=iconButton("down","Свернуть плеер",TEXT,Color.TRANSPARENT,48);back.setOnClickListener(v->showPage(previousPage));top.addView(back);
         View balance=new View(this);top.addView(balance,new LinearLayout.LayoutParams(dp(40),1));
-        TextView cap=text("СЕЙЧАС ИГРАЕТ",12,TEXT,true);cap.setLetterSpacing(.08f);cap.setGravity(Gravity.CENTER);cap.setSingleLine(true);top.addView(cap,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout nextHeader=vertical();nextHeader.setGravity(Gravity.CENTER);TextView cap=text("СЛЕДУЮЩИЙ ТРЕК",10,MUTED,false);cap.setLetterSpacing(.06f);cap.setGravity(Gravity.CENTER);cap.setSingleLine(true);nextHeader.addView(cap,new LinearLayout.LayoutParams(-1,-2));nextTrackTitle=text("—",14,TEXT,true);nextTrackTitle.setGravity(Gravity.CENTER);ellipsize(nextTrackTitle);nextTrackTitle.setPadding(0,dp(4),0,0);nextHeader.addView(nextTrackTitle,new LinearLayout.LayoutParams(-1,-2));top.addView(nextHeader,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton fx=iconButton("equalizer","Эквалайзер",TEXT,Color.TRANSPARENT,40);fx.setOnClickListener(v->showSound());top.addView(fx);
         ImageButton queue=iconButton("menu","Очередь воспроизведения",TEXT,Color.TRANSPARENT,48);queue.setOnClickListener(v->showQueue());top.addView(queue);content.addView(top);
         FrameLayout artBox=new FrameLayout(this);artBox.setClipChildren(true);LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,dp(260));artLp.topMargin=dp(16);artLp.bottomMargin=dp(14);artLp.leftMargin=-dp(18);artLp.rightMargin=-dp(18);content.addView(artBox,artLp);
@@ -198,17 +200,22 @@ public final class MainActivity extends Activity {
         favoriteButton=iconButton("heart","В избранное",TEXT,Color.TRANSPARENT,48);favoriteButton.setOnClickListener(v->toggleFavorite());info.addView(favoriteButton);
         View gap=new View(this);content.addView(gap,new LinearLayout.LayoutParams(-1,dp(16),1));
         LinearLayout controls=horizontal();controls.setGravity(Gravity.CENTER);controls.setPadding(0,dp(8),0,dp(8));
-        repeatButton=iconButton("repeat","Повтор выключен",MUTED,Color.TRANSPARENT,48);repeatButton.setOnClickListener(v->{if(service!=null){service.cycleRepeat();refreshModes();}});controls.addView(repeatButton,new LinearLayout.LayoutParams(0,dp(48),1));
+        repeatButton=iconButton("repeat","Повтор выключен",MUTED,Color.TRANSPARENT,48);repeatButton.setOnClickListener(v->{if(service!=null){service.cycleRepeat();refreshModes();refreshNextTrack();}});controls.addView(repeatButton,new LinearLayout.LayoutParams(0,dp(48),1));
         ImageButton prev=iconButton("prev","Предыдущий трек",TEXT,Color.TRANSPARENT,48);prev.setOnClickListener(v->command(()->service.step(-1)));controls.addView(prev,new LinearLayout.LayoutParams(0,dp(48),1));
         fullPlay=iconButton("play","Воспроизвести",TEXT,Color.TRANSPARENT,76);fullPlay.setPadding(dp(23),dp(23),dp(23),dp(23));playRing=new PlayRing();fullPlay.setBackground(playRing);fullPlay.setOnClickListener(v->toggle());controls.addView(fullPlay,new LinearLayout.LayoutParams(dp(76),dp(76)));
         ImageButton next=iconButton("next","Следующий трек",TEXT,Color.TRANSPARENT,48);next.setOnClickListener(v->command(()->service.step(1)));controls.addView(next,new LinearLayout.LayoutParams(0,dp(48),1));
-        shuffleButton=iconButton("shuffle","Перемешивание",MUTED,Color.TRANSPARENT,48);shuffleButton.setOnClickListener(v->{if(service!=null){service.toggleShuffle();refreshModes();refreshAdjacentArt();}});controls.addView(shuffleButton,new LinearLayout.LayoutParams(0,dp(48),1));content.addView(controls);
+        shuffleButton=iconButton("shuffle","Перемешивание",MUTED,Color.TRANSPARENT,48);shuffleButton.setOnClickListener(v->{if(service!=null){service.toggleShuffle();refreshModes();refreshAdjacentArt();refreshNextTrack();}});controls.addView(shuffleButton,new LinearLayout.LayoutParams(0,dp(48),1));content.addView(controls);
         View lowerGap=new View(this);content.addView(lowerGap,new LinearLayout.LayoutParams(-1,dp(16),1));
         LinearLayout volume=horizontal();volume.setGravity(Gravity.CENTER_VERTICAL);ImageView quiet=iconImage("volumeLow",TEXT,20);volume.addView(quiet,new LinearLayout.LayoutParams(dp(24),dp(24)));
         volumeSeek=new SeekBar(this);styleSlider(volumeSeek);volumeSeek.setContentDescription("Громкость музыки");volumeSeek.setMax(Math.max(1,volumeManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)));volumeSeek.setProgress(volumeManager.getStreamVolume(AudioManager.STREAM_MUSIC));LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(0,dp(44),1);vp.leftMargin=dp(8);vp.rightMargin=dp(8);volume.addView(volumeSeek,vp);
         ImageView loud=iconImage("volumeHigh",TEXT,24);volume.addView(loud,new LinearLayout.LayoutParams(dp(24),dp(24)));content.addView(volume);
         volumeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user)try{volumeManager.setStreamVolume(AudioManager.STREAM_MUSIC,p,0);}catch(RuntimeException ignored){}}public void onStartTrackingTouch(SeekBar b){volumeDragging=true;}public void onStopTrackingTouch(SeekBar b){volumeDragging=false;refreshVolume();}});
         fullSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user){elapsed.setText(format(p));playRing.setProgress((float)p/Math.max(1,b.getMax()));}}public void onStartTrackingTouch(SeekBar b){seeking=true;}public void onStopTrackingTouch(SeekBar b){if(service!=null)service.seek(b.getProgress());seeking=false;}});
+    }
+    private void refreshNextTrack(){
+        if(nextTrackTitle==null)return;
+        String title=service==null?"—":service.upNextTitle();
+        if(!title.equals(shownNextTitle)){shownNextTitle=title;nextTrackTitle.setText(title);}
     }
     private void refreshVolume(){if(volumeSeek!=null&&volumeManager!=null&&!volumeDragging){int max=Math.max(1,volumeManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));if(volumeSeek.getMax()!=max)volumeSeek.setMax(max);int v=volumeManager.getStreamVolume(AudioManager.STREAM_MUSIC);if(volumeSeek.getProgress()!=v)volumeSeek.setProgress(v);}}
     @Override public boolean onKeyUp(int code,KeyEvent event){boolean handled=super.onKeyUp(code,event);if(code==KeyEvent.KEYCODE_VOLUME_UP||code==KeyEvent.KEYCODE_VOLUME_DOWN||code==KeyEvent.KEYCODE_VOLUME_MUTE)handler.postDelayed(()->refreshVolume(),100);return handled;}
@@ -314,7 +321,7 @@ public final class MainActivity extends Activity {
     private void toggle(){if(service==null)return;if(service.tracks.isEmpty()){showPage(LIBRARY);requestScan(true);}else command(()->service.toggle());}
     private void refresh(){
         if(service==null||miniTitle==null)return;
-        refreshModes();if(page==PLAYER){refreshFavorite();refreshAdjacentArt();refreshVolume();}
+        refreshModes();if(page==PLAYER){refreshFavorite();refreshAdjacentArt();refreshVolume();refreshNextTrack();}
         if(generation!=service.generation){generation=service.generation;rebuild();}
         int selected=service.selected;boolean playing=service.playing();
         String title=service.title(),artist=selected>=0&&selected<service.metadata.size()?service.metadata.get(selected).artist:"Выберите композицию";

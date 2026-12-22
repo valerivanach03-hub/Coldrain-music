@@ -131,6 +131,11 @@ public final class PlaybackService extends Service {
     boolean playing(){return ready&&player!=null&&player.isPlaying();}
     int position(){return ready&&player!=null?player.getCurrentPosition():0;}
     int duration(){return ready&&player!=null?player.getDuration():0;}
+    String upNextTitle(){
+        if(selected<0||selected>=names.size())return "—";
+        int next=repeat==2?selected:adjacent(1,repeat==1);
+        return next>=0&&next<names.size()?names.get(next):"Конец очереди";
+    }
     String title(){return selected>=0&&selected<names.size()?names.get(selected):"Ничего не играет";}
     private void abandon(){if(focused){audio.abandonAudioFocusRequest(focus);focused=false;}}
     private void releaseForTransition(){ready=false;autoPlay=false;if(player!=null){player.release();player=null;}}
