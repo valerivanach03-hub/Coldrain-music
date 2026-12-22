@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.9.4",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.4\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.9.5",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.5\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -166,7 +166,7 @@ public final class MainActivity extends Activity {
         item.setContentDescription("Музыка");item.setFocusable(true);item.setOnClickListener(v->showPage(LIBRARY));nav.addView(item,new LinearLayout.LayoutParams(-1,dp(46)));root.addView(nav);
     }
     private void buildPlayer(){
-        playerPage=vertical();playerPage.setBackgroundColor(BG);body.addView(playerPage,new FrameLayout.LayoutParams(-1,-1));
+        playerPage=vertical();playerPage.setBackgroundColor(Color.TRANSPARENT);body.addView(playerPage,new FrameLayout.LayoutParams(-1,-1));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);playerPage.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout content=vertical();content.setPadding(dp(18),dp(2),dp(18),dp(24));scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
         LinearLayout top=horizontal();top.setGravity(Gravity.CENTER_VERTICAL);
@@ -237,7 +237,8 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Очередь воспроизведения").setItems(labels.toArray(new String[0]),(d,i)->{if(service!=null){int index=service.indexOf(queue.get(i));if(index>=0)command(()->service.load(index));}}).setNegativeButton("Закрыть",null).show();
     }
     private void showPage(int dest){
-        if(dest==PLAYER&&page!=PLAYER)previousPage=page;
+        if(dest==PLAYER&&page!=PLAYER){previousPage=page;largeCoverUri=null;}
+        if(dest!=PLAYER&&page==PLAYER){clearPlayerBackground();largeCoverUri=null;}
         if(dest!=SEARCH){hideKeyboard();if(search!=null&&search.length()>0)search.setText("");filter="";}
         if(dest==SEARCH&&page!=SEARCH){group=null;grouping=0;}
         page=dest;boolean playingPage=dest==PLAYER,libraryVisible=dest==LIBRARY||dest==SEARCH;
@@ -329,8 +330,8 @@ public final class MainActivity extends Activity {
         if(!artist.equals(lastArtist)||!service.status.equals(lastStatus)){lastArtist=artist;lastStatus=service.status;miniArtist.setText(selected<0?"Выберите композицию":artist);fullArtist.setText(selected<0?"Выберите композицию":artist);}
         if(playing!=lastPlaying||selected!=lastSelected){boolean changed=selected!=lastSelected;lastPlaying=playing;lastSelected=selected;setPlayIcon(miniPlay,playing);setPlayIcon(fullPlay,playing);if(changed)updateVisibleSelection();}
         Uri uri=selected>=0&&selected<service.tracks.size()?service.tracks.get(selected):null;
-        if(!Objects.equals(uri,coverUri)){coverUri=uri;largeCoverUri=null;miniCover.setImageResource(R.drawable.coldrain_launcher);fullCover.setImageResource(R.drawable.coldrain_launcher);if(uri!=null)library.cover(uri,(key,b)->{if(key.equals(coverUri)){miniCover.setImageBitmap(b);if(!key.equals(largeCoverUri))fullCover.setImageBitmap(b);}});}
-        if(page==PLAYER&&uri!=null&&!uri.equals(largeCoverUri)){largeCoverUri=uri;library.coverLarge(uri,(key,b)->{if(key.equals(coverUri)&&key.equals(largeCoverUri))fullCover.setImageBitmap(b);});}
+        if(!Objects.equals(uri,coverUri)){clearPlayerBackground();coverUri=uri;largeCoverUri=null;miniCover.setImageResource(R.drawable.coldrain_launcher);fullCover.setImageResource(R.drawable.coldrain_launcher);if(uri!=null)library.cover(uri,(key,b)->{if(key.equals(coverUri)){miniCover.setImageBitmap(b);if(!key.equals(largeCoverUri))fullCover.setImageBitmap(b);}});}
+        if(page==PLAYER&&uri!=null&&!uri.equals(largeCoverUri)){largeCoverUri=uri;library.coverLarge(uri,(key,b)->{if(started&&page==PLAYER&&key.equals(coverUri)&&key.equals(largeCoverUri)){fullCover.setImageBitmap(b);applyPlayerBackground(b);}});}
         int duration=service.duration(),pos=service.position();int progress=duration>0?(int)(1000L*pos/duration):0;if(miniProgress.getProgress()!=progress)miniProgress.setProgress(progress);
         if(page==PLAYER&&!seeking){playRing.setProgress(duration>0?(float)pos/duration:0);fullSeek.setEnabled(duration>0);if(fullSeek.getMax()!=Math.max(1,duration))fullSeek.setMax(Math.max(1,duration));if(fullSeek.getProgress()!=pos)fullSeek.setProgress(pos);String a=format(pos),b=format(duration);if(!a.contentEquals(elapsed.getText()))elapsed.setText(a);if(!b.contentEquals(total.getText()))total.setText(b);}
     }
@@ -382,7 +383,7 @@ public final class MainActivity extends Activity {
     private void consumeSelection(Intent data){ClipData clips=data.getClipData();if(clips!=null){for(int i=0;i<clips.getItemCount();i++)add(clips.getItemAt(i).getUri());}else if(data.getData()!=null)add(data.getData());refresh();if(service.selected<0&&!service.tracks.isEmpty())command(()->service.load(0));}
     private void add(Uri uri){try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException e){Toast.makeText(this,"Нет постоянного доступа к файлу",Toast.LENGTH_SHORT).show();return;}String name="Аудиофайл";try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)name=c.getString(0);}catch(RuntimeException ignored){}service.add(uri,name);}
     @Override protected void onStart(){super.onStart();started=true;library.setVisible(true);handler.removeCallbacks(delayedUpdate);handler.postDelayed(delayedUpdate,1500);coverUri=null;largeCoverUri=null;previousArt=null;nextArt=null;coverQueueStamp=-1;refreshVolume();bound=bindService(new Intent(this,PlaybackService.class),connection,BIND_AUTO_CREATE);}
-    @Override protected void onStop(){started=false;handler.removeCallbacks(delayedUpdate);handler.removeCallbacks(ticker);handler.removeCallbacks(uiRefresh);handler.removeCallbacks(searchDebounce);if(service!=null)service.setUiListener(null);library.setVisible(false);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
+    @Override protected void onStop(){started=false;clearPlayerBackground();largeCoverUri=null;handler.removeCallbacks(delayedUpdate);handler.removeCallbacks(ticker);handler.removeCallbacks(uiRefresh);handler.removeCallbacks(searchDebounce);if(service!=null)service.setUiListener(null);library.setVisible(false);if(bound){unbindService(connection);bound=false;}service=null;super.onStop();}
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(library!=null&&level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)library.trim(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);updater.close();library.close();super.onDestroy();}
     private void hideKeyboard(){View v=getCurrentFocus();if(v!=null){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();}}
@@ -417,6 +418,43 @@ public final class MainActivity extends Activity {
         }
         @Override public void draw(Canvas c){Rect r=getBounds();if(base==null)return;int save=c.save();c.translate(r.left,r.top);paint.setStyle(Paint.Style.FILL);paint.setShader(base);c.drawRect(0,0,r.width(),r.height(),paint);
             if(wave){paint.setShader(light);c.drawPath(ribbon,paint);paint.setShader(lowerFill);c.drawPath(lower,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,r.width()/280f));paint.setShader(glow);c.drawPath(edge,paint);}paint.setShader(null);c.restoreToCount(save);}
+        @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.OPAQUE;}
+    }
+    private void clearPlayerBackground(){if(root!=null&&root.getBackground() instanceof AlbumBackdrop)root.setBackgroundColor(BG);}
+    private void applyPlayerBackground(Bitmap source){
+        if(source==null||source.isRecycled()||page!=PLAYER||!started){clearPlayerBackground();return;}
+        try{root.setBackground(new AlbumBackdrop(source));}catch(RuntimeException|OutOfMemoryError ignored){clearPlayerBackground();}
+    }
+    // Work on a tiny bitmap only, once per actual artwork change, never per animation frame.
+    private static final class AlbumBackdrop extends Drawable{
+        private static final int N=32;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        private final Bitmap blurred;
+        private final RectF dest=new RectF();
+        private Shader shade;
+        AlbumBackdrop(Bitmap source){
+            blurred=Bitmap.createBitmap(N,N,Bitmap.Config.ARGB_8888);
+            Canvas small=new Canvas(blurred);float scale=Math.max((float)N/source.getWidth(),(float)N/source.getHeight());
+            float w=source.getWidth()*scale,h=source.getHeight()*scale;
+            small.drawBitmap(source,null,new RectF((N-w)/2,(N-h)/2,(N+w)/2,(N+h)/2),paint);
+            int[] a=new int[N*N],b=new int[N*N];blurred.getPixels(a,0,N,0,0,N,N);
+            for(int pass=0;pass<3;pass++){box(a,b,true);box(b,a,false);}
+            blurred.setPixels(a,0,N,0,0,N,N);
+        }
+        private static void box(int[] src,int[] dst,boolean horizontal){
+            final int radius=4,count=radius*2+1;
+            for(int y=0;y<N;y++)for(int x=0;x<N;x++){
+                int r=0,g=0,b=0;
+                for(int k=-radius;k<=radius;k++){int xx=horizontal?Math.max(0,Math.min(N-1,x+k)):x;int yy=horizontal?y:Math.max(0,Math.min(N-1,y+k));int p=src[yy*N+xx];r+=(p>>16)&255;g+=(p>>8)&255;b+=p&255;}
+                dst[y*N+x]=0xff000000|((r/count)<<16)|((g/count)<<8)|(b/count);
+            }
+        }
+        @Override protected void onBoundsChange(Rect r){
+            float side=Math.max(r.width(),r.height());if(side<=0)return;
+            dest.set(r.exactCenterX()-side/2,r.exactCenterY()-side/2,r.exactCenterX()+side/2,r.exactCenterY()+side/2);
+            shade=new LinearGradient(0,r.top,0,r.bottom,new int[]{0xb3000000,0x94000000,0xc7000000,0xe0000000},new float[]{0,.32f,.7f,1},Shader.TileMode.CLAMP);
+        }
+        @Override public void draw(Canvas c){if(shade==null)return;paint.setShader(null);c.drawBitmap(blurred,null,dest,paint);paint.setShader(shade);c.drawRect(getBounds(),paint);paint.setShader(null);}
         @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.OPAQUE;}
     }
     private static final class PlayRing extends Drawable{
