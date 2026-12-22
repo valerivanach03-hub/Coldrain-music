@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.9.5",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.5\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.9.6",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.6\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -175,7 +175,7 @@ public final class MainActivity extends Activity {
         LinearLayout nextHeader=vertical();nextHeader.setGravity(Gravity.CENTER);TextView cap=text("СЛЕДУЮЩИЙ ТРЕК",10,MUTED,false);cap.setLetterSpacing(.06f);cap.setGravity(Gravity.CENTER);cap.setSingleLine(true);nextHeader.addView(cap,new LinearLayout.LayoutParams(-1,-2));nextTrackTitle=text("—",14,TEXT,true);nextTrackTitle.setGravity(Gravity.CENTER);ellipsize(nextTrackTitle);nextTrackTitle.setPadding(0,dp(4),0,0);nextHeader.addView(nextTrackTitle,new LinearLayout.LayoutParams(-1,-2));top.addView(nextHeader,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton fx=iconButton("equalizer","Эквалайзер",TEXT,Color.TRANSPARENT,40);fx.setOnClickListener(v->showSound());top.addView(fx);
         ImageButton queue=iconButton("menu","Очередь воспроизведения",TEXT,Color.TRANSPARENT,48);queue.setOnClickListener(v->showQueue());top.addView(queue);content.addView(top);
-        FrameLayout artBox=new FrameLayout(this);artBox.setClipChildren(true);LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,dp(260));artLp.topMargin=dp(16);artLp.bottomMargin=dp(14);artLp.leftMargin=-dp(18);artLp.rightMargin=-dp(18);content.addView(artBox,artLp);
+        FrameLayout artBox=new FrameLayout(this);artBox.setClipChildren(true);LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,dp(260));artLp.topMargin=dp(16);artLp.bottomMargin=dp(24);artLp.leftMargin=-dp(18);artLp.rightMargin=-dp(18);content.addView(artBox,artLp);
         previousCover=coverView();nextCover=coverView();for(ImageView side:new ImageView[]{previousCover,nextCover}){side.setImageResource(R.drawable.coldrain_launcher);side.setAlpha(.48f);side.setVisibility(View.INVISIBLE);artBox.addView(side,new FrameLayout.LayoutParams(dp(180),dp(180),Gravity.CENTER));}
         previousCover.setContentDescription("Предыдущий трек");previousCover.setOnClickListener(v->command(()->service.step(-1)));nextCover.setContentDescription("Следующий трек");nextCover.setOnClickListener(v->command(()->service.step(1)));
         fullCover=coverView();fullCover.setBackground(round(PANEL,22));fullCover.setClipToOutline(true);fullCover.setImageResource(R.drawable.coldrain_launcher);GradientDrawable coverBorder=round(Color.TRANSPARENT,22);coverBorder.setStroke(dp(1),0xff31545A);fullCover.setForeground(coverBorder);
@@ -193,7 +193,7 @@ public final class MainActivity extends Activity {
         fullSeek=new SeekBar(this);styleSlider(fullSeek);fullSeek.setPadding(dp(4),0,dp(4),0);
         content.addView(fullSeek,new LinearLayout.LayoutParams(-1,dp(36)));
         LinearLayout times=horizontal();elapsed=text("0:00",12,MUTED,false);total=text("0:00",12,MUTED,false);total.setGravity(Gravity.END);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total,new LinearLayout.LayoutParams(0,-2,1));content.addView(times);
-        LinearLayout info=horizontal();info.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(-1,-2);infoLp.topMargin=dp(20);content.addView(info,infoLp);
+        LinearLayout info=horizontal();info.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(-1,-2);infoLp.topMargin=dp(10);content.addView(info,infoLp);
         ImageButton add=iconButton("playlist","Добавить в плейлист",TEXT,Color.TRANSPARENT,48);add.setOnClickListener(v->{Uri u=currentUri();if(u!=null)addToPlaylist(u);});info.addView(add);
         LinearLayout titles=vertical();titles.setGravity(Gravity.CENTER);fullTitle=text("Ничего не играет",23,TEXT,true);fullTitle.setGravity(Gravity.CENTER);fullTitle.setMaxLines(2);fullTitle.setEllipsize(TextUtils.TruncateAt.END);titles.addView(fullTitle,new LinearLayout.LayoutParams(-1,-2));
         fullArtist=text("Выберите композицию",14,MUTED,false);ellipsize(fullArtist);fullArtist.setGravity(Gravity.CENTER);fullArtist.setPadding(0,dp(5),0,0);titles.addView(fullArtist,new LinearLayout.LayoutParams(-1,-2));info.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
