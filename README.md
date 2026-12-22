@@ -1,4 +1,4 @@
-# Coldrain Music 0.9.2
+# Coldrain Music 0.9.3
 Android 8.0+ (цель, не проверено), Java/MediaPlayer, нативный MediaSession и foreground playback service. Локальная музыка без рекламы/аналитики. Интернет используется для проверки и скачивания обновлений с GitHub.
 ## CI
 JDK 17, Gradle 8.9, Android SDK 35. Debug APK: app/build/outputs/apk/debug/app-debug.apk. Debug APK не является стабильным каналом обновлений: ключ CI может меняться.
