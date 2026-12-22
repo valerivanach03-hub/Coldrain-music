@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
         setting(content,"equalizer","Эквалайзер","Частоты, пресеты и усиление баса",()->showSound());
         section(content,"ПРИЛОЖЕНИЕ");
         setting(content,"download","Проверить обновления","Новые версии Coldrain Music",()->updater.check(true));
-        setting(content,"info","О приложении","Coldrain Music · 0.9.6",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.6\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
+        setting(content,"info","О приложении","Coldrain Music · 0.9.7",()->new android.app.AlertDialog.Builder(this).setTitle("Coldrain Music").setMessage("Версия 0.9.7\nНативный музыкальный плеер.\nЛокальное воспроизведение без рекламы.").setPositiveButton("OK",null).show());
     }
     private void section(LinearLayout parent,String s){TextView v=text(s,11,TEAL,true);v.setLetterSpacing(.12f);v.setPadding(dp(4),dp(18),0,dp(10));parent.addView(v);}
     private void setting(LinearLayout parent,String symbol,String name,String detail,Runnable run){
@@ -175,10 +175,10 @@ public final class MainActivity extends Activity {
         LinearLayout nextHeader=vertical();nextHeader.setGravity(Gravity.CENTER);TextView cap=text("СЛЕДУЮЩИЙ ТРЕК",10,MUTED,false);cap.setLetterSpacing(.06f);cap.setGravity(Gravity.CENTER);cap.setSingleLine(true);nextHeader.addView(cap,new LinearLayout.LayoutParams(-1,-2));nextTrackTitle=text("—",14,TEXT,true);nextTrackTitle.setGravity(Gravity.CENTER);ellipsize(nextTrackTitle);nextTrackTitle.setPadding(0,dp(4),0,0);nextHeader.addView(nextTrackTitle,new LinearLayout.LayoutParams(-1,-2));top.addView(nextHeader,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton fx=iconButton("equalizer","Эквалайзер",TEXT,Color.TRANSPARENT,40);fx.setOnClickListener(v->showSound());top.addView(fx);
         ImageButton queue=iconButton("menu","Очередь воспроизведения",TEXT,Color.TRANSPARENT,48);queue.setOnClickListener(v->showQueue());top.addView(queue);content.addView(top);
-        FrameLayout artBox=new FrameLayout(this);artBox.setClipChildren(true);LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,dp(260));artLp.topMargin=dp(16);artLp.bottomMargin=dp(24);artLp.leftMargin=-dp(18);artLp.rightMargin=-dp(18);content.addView(artBox,artLp);
-        previousCover=coverView();nextCover=coverView();for(ImageView side:new ImageView[]{previousCover,nextCover}){side.setImageResource(R.drawable.coldrain_launcher);side.setAlpha(.48f);side.setVisibility(View.INVISIBLE);artBox.addView(side,new FrameLayout.LayoutParams(dp(180),dp(180),Gravity.CENTER));}
+        FrameLayout artBox=new FrameLayout(this);artBox.setClipChildren(true);LinearLayout.LayoutParams artLp=new LinearLayout.LayoutParams(-1,dp(260));artLp.topMargin=dp(16);artLp.bottomMargin=dp(48);artLp.leftMargin=-dp(18);artLp.rightMargin=-dp(18);content.addView(artBox,artLp);
+        previousCover=coverView();nextCover=coverView();for(ImageView side:new ImageView[]{previousCover,nextCover}){side.setBackground(round(SURFACE,0));side.setImageResource(R.drawable.coldrain_launcher);side.setAlpha(.48f);side.setVisibility(View.INVISIBLE);artBox.addView(side,new FrameLayout.LayoutParams(dp(180),dp(180),Gravity.CENTER));}
         previousCover.setContentDescription("Предыдущий трек");previousCover.setOnClickListener(v->command(()->service.step(-1)));nextCover.setContentDescription("Следующий трек");nextCover.setOnClickListener(v->command(()->service.step(1)));
-        fullCover=coverView();fullCover.setBackground(round(PANEL,22));fullCover.setClipToOutline(true);fullCover.setImageResource(R.drawable.coldrain_launcher);GradientDrawable coverBorder=round(Color.TRANSPARENT,22);coverBorder.setStroke(dp(1),0xff31545A);fullCover.setForeground(coverBorder);
+        fullCover=coverView();fullCover.setBackground(round(PANEL,0));fullCover.setClipToOutline(true);fullCover.setImageResource(R.drawable.coldrain_launcher);GradientDrawable coverBorder=round(Color.TRANSPARENT,0);coverBorder.setStroke(dp(1),0xff31545A);fullCover.setForeground(coverBorder);
         artBox.addView(fullCover,new FrameLayout.LayoutParams(dp(260),dp(260),Gravity.CENTER));
         fullCover.setContentDescription("Обложка композиции. Смахните для переключения трека");
         fullCover.setOnTouchListener((v,event)->{switch(event.getActionMasked()){case MotionEvent.ACTION_DOWN:artTouchX=event.getX();artTouchY=event.getY();return true;case MotionEvent.ACTION_MOVE:if(Math.abs(event.getX()-artTouchX)>dp(16))v.getParent().requestDisallowInterceptTouchEvent(true);return true;case MotionEvent.ACTION_UP:float dx=event.getX()-artTouchX,dy=event.getY()-artTouchY;if(Math.abs(dx)>dp(45)&&Math.abs(dx)>Math.abs(dy))command(()->service.step(dx<0?1:-1));else v.performClick();return true;case MotionEvent.ACTION_CANCEL:return true;default:return true;}});
@@ -193,7 +193,7 @@ public final class MainActivity extends Activity {
         fullSeek=new SeekBar(this);styleSlider(fullSeek);fullSeek.setPadding(dp(4),0,dp(4),0);
         content.addView(fullSeek,new LinearLayout.LayoutParams(-1,dp(36)));
         LinearLayout times=horizontal();elapsed=text("0:00",12,MUTED,false);total=text("0:00",12,MUTED,false);total.setGravity(Gravity.END);times.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));times.addView(total,new LinearLayout.LayoutParams(0,-2,1));content.addView(times);
-        LinearLayout info=horizontal();info.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(-1,-2);infoLp.topMargin=dp(10);content.addView(info,infoLp);
+        LinearLayout info=horizontal();info.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(-1,-2);infoLp.topMargin=dp(18);content.addView(info,infoLp);
         ImageButton add=iconButton("playlist","Добавить в плейлист",TEXT,Color.TRANSPARENT,48);add.setOnClickListener(v->{Uri u=currentUri();if(u!=null)addToPlaylist(u);});info.addView(add);
         LinearLayout titles=vertical();titles.setGravity(Gravity.CENTER);fullTitle=text("Ничего не играет",23,TEXT,true);fullTitle.setGravity(Gravity.CENTER);fullTitle.setMaxLines(2);fullTitle.setEllipsize(TextUtils.TruncateAt.END);titles.addView(fullTitle,new LinearLayout.LayoutParams(-1,-2));
         fullArtist=text("Выберите композицию",14,MUTED,false);ellipsize(fullArtist);fullArtist.setGravity(Gravity.CENTER);fullArtist.setPadding(0,dp(5),0,0);titles.addView(fullArtist,new LinearLayout.LayoutParams(-1,-2));info.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
@@ -427,7 +427,7 @@ public final class MainActivity extends Activity {
     }
     // Work on a tiny bitmap only, once per actual artwork change, never per animation frame.
     private static final class AlbumBackdrop extends Drawable{
-        private static final int N=32;
+        private static final int N=96;
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         private final Bitmap blurred;
         private final RectF dest=new RectF();
@@ -438,11 +438,11 @@ public final class MainActivity extends Activity {
             float w=source.getWidth()*scale,h=source.getHeight()*scale;
             small.drawBitmap(source,null,new RectF((N-w)/2,(N-h)/2,(N+w)/2,(N+h)/2),paint);
             int[] a=new int[N*N],b=new int[N*N];blurred.getPixels(a,0,N,0,0,N,N);
-            for(int pass=0;pass<3;pass++){box(a,b,true);box(b,a,false);}
+            for(int pass=0;pass<2;pass++){box(a,b,true);box(b,a,false);}
             blurred.setPixels(a,0,N,0,0,N,N);
         }
         private static void box(int[] src,int[] dst,boolean horizontal){
-            final int radius=4,count=radius*2+1;
+            final int radius=3,count=radius*2+1;
             for(int y=0;y<N;y++)for(int x=0;x<N;x++){
                 int r=0,g=0,b=0;
                 for(int k=-radius;k<=radius;k++){int xx=horizontal?Math.max(0,Math.min(N-1,x+k)):x;int yy=horizontal?y:Math.max(0,Math.min(N-1,y+k));int p=src[yy*N+xx];r+=(p>>16)&255;g+=(p>>8)&255;b+=p&255;}
@@ -452,7 +452,7 @@ public final class MainActivity extends Activity {
         @Override protected void onBoundsChange(Rect r){
             float side=Math.max(r.width(),r.height());if(side<=0)return;
             dest.set(r.exactCenterX()-side/2,r.exactCenterY()-side/2,r.exactCenterX()+side/2,r.exactCenterY()+side/2);
-            shade=new LinearGradient(0,r.top,0,r.bottom,new int[]{0xb3000000,0x94000000,0xc7000000,0xe0000000},new float[]{0,.32f,.7f,1},Shader.TileMode.CLAMP);
+            shade=new LinearGradient(0,r.top,0,r.bottom,new int[]{0xa0000000,0x88000000,0xd0000000,0xef000000},new float[]{0,.32f,.7f,1},Shader.TileMode.CLAMP);
         }
         @Override public void draw(Canvas c){if(shade==null)return;paint.setShader(null);c.drawBitmap(blurred,null,dest,paint);paint.setShader(shade);c.drawRect(getBounds(),paint);paint.setShader(null);}
         @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.OPAQUE;}
